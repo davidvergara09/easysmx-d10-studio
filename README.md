@@ -49,11 +49,16 @@
 
 ## Quick Start
 
+### Option A: Download Portable `.exe` (No Python required)
+1. Download the latest `EasySMX-D10-Studio-win64.zip` from **[Releases](https://github.com/davidvergara09/easysmx-d10-studio/releases)**.
+2. Extract it and double-click `EasySMX D10 Studio.exe`.
+
+### Option B: Run from Source (Python 3.10+)
 ### 1. Clone and install dependencies
 ```powershell
 git clone https://github.com/davidvergara09/easysmx-d10-studio.git
 cd easysmx-d10-studio
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 ### 2. Switch your controller to D-Input mode
@@ -90,15 +95,12 @@ python -m unittest discover -s tests -v
 If you want to distribute a portable Windows executable via GitHub Releases so users do not need Python installed:
 
 ```powershell
-pip install pyinstaller pillow
-pyinstaller --noconfirm --onefile --windowed ^
-  --name "EasySMX D10 Studio" ^
-  --paths . ^
-  --add-data "d10_configurator/web_ui;d10_configurator/web_ui" ^
-  d10_configurator/main.py
+python -m pip install pyinstaller pillow
+python -m PyInstaller --noconfirm --onefile --windowed --name "EasySMX D10 Studio" --paths . --add-data "d10_configurator/web_ui;d10_configurator/web_ui" d10_configurator/main.py
 ```
 
 The resulting binary will be created at `dist/EasySMX D10 Studio.exe`.
+Pushing a version tag (`git tag v1.0.0 && git push origin v1.0.0`) also runs the [Release workflow](.github/workflows/release.yml) to build and publish the `.zip` automatically on GitHub.
 
 ---
 

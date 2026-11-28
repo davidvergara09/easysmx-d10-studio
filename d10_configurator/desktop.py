@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import threading
 import time
 import uuid
-from typing import Optional
+from typing import List, Optional
 
 from .server import StudioHTTPServer, StudioStateManager
 
@@ -17,6 +19,42 @@ _EDGE_CANDIDATES = (
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
 )
+
+_EDGE_DISABLED_FEATURES = (
+    "msImplicitSignin,"
+    "msEdgeFre,"
+    "msEdgeOnRamp,"
+    "msEdgeAccountConsistency,"
+    "msEdgeSignInPromo"
+)
+
+
+def _prepare_edge_profile(profile_dir: Path) -> None:
+    """Pre-seed Edge profile flags so Windows MSA auto-signin/sync prompts never pop up."""
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    (profile_dir / "First Run").write_text("", encoding="utf-8")
+    default_dir = profile_dir / "Default"
+    default_dir.mkdir(parents=True, exist_ok=True)
+    prefs = {
+        "signin": {"allowed": False, "allowed_on_next_startup": False},
+        "browser": {"has_seen_welcome_page": True, "check_default_browser": False},
+    }
+    (default_dir / "Preferences").write_text(json.dumps(prefs), encoding="utf-8")
+
+
+def _build_edge_app_cmd(edge_exe: str, profile_dir: str, url: str) -> List[str]:
+    return [
+        edge_exe,
+        f"--user-data-dir={profile_dir}",
+        f"--app={url}",
+        "--window-size=1320,840",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-sync",
+        f"--disable-features={_EDGE_DISABLED_FEATURES}",
+        "--disable-extensions",
+        "--disable-background-mode",
+    ]
 
 
 def find_edge_executable() -> Optional[str]:
@@ -47,16 +85,8 @@ def launch_studio_app(force_tk: bool = False) -> int:
     srv_thread.start()
 
     profile_dir = tempfile.mkdtemp(prefix="easysmx_d10_studio_")
-    cmd = [
-        edge_exe,
-        f"--user-data-dir={profile_dir}",
-        f"--app={url}",
-        "--window-size=1320,840",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-extensions",
-        "--disable-background-mode",
-    ]
+    _prepare_edge_profile(Path(profile_dir))
+    cmd = _build_edge_app_cmd(edge_exe, profile_dir, url)
     proc: Optional[subprocess.Popen[bytes]] = None
     try:
         proc = subprocess.Popen(cmd)

@@ -8,6 +8,7 @@ import os
 import pathlib
 import queue
 import secrets
+import sys
 import threading
 import time
 from http import HTTPStatus
@@ -36,7 +37,17 @@ from .protocol import (
 )
 from .session import ControllerSession, SessionEvent
 
-WEB_UI_DIR = pathlib.Path(__file__).resolve().parent / "web_ui"
+_LOCAL_WEB_UI_DIR = pathlib.Path(__file__).resolve().parent / "web_ui"
+_MEIPASS_DIR = getattr(sys, "_MEIPASS", None)
+WEB_UI_DIR = (
+    _LOCAL_WEB_UI_DIR
+    if _LOCAL_WEB_UI_DIR.is_dir()
+    else (
+        pathlib.Path(_MEIPASS_DIR) / "d10_configurator" / "web_ui"
+        if _MEIPASS_DIR
+        else _LOCAL_WEB_UI_DIR
+    )
+)
 
 
 def _profile_to_dict(prof: ControllerProfile) -> Dict[str, Any]:

@@ -69,6 +69,22 @@ class StudioServerTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_edge_profile_disables_implicit_signin(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from d10_configurator.desktop import _build_edge_app_cmd, _prepare_edge_profile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pdir = Path(tmp)
+            _prepare_edge_profile(pdir)
+            self.assertTrue((pdir / "First Run").is_file())
+            prefs = json.loads((pdir / "Default" / "Preferences").read_text(encoding="utf-8"))
+            self.assertFalse(prefs["signin"]["allowed"])
+            cmd = _build_edge_app_cmd("msedge.exe", tmp, "http://127.0.0.1:12345/")
+            joined = " ".join(cmd)
+            self.assertIn("--disable-sync", joined)
+            self.assertIn("msImplicitSignin", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

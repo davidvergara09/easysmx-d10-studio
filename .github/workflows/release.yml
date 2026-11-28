@@ -1,0 +1,68 @@
+name: Build and Publish Windows Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (when run manually)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build standalone Windows executable
+        run: |
+          python -m PyInstaller --noconfirm --onefile --windowed `
+            --name "EasySMX D10 Studio" `
+            --paths . `
+            --add-data "d10_configurator/web_ui;d10_configurator/web_ui" `
+            d10_configurator/main.py
+
+      - name: Package portable ZIP archive
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.ref_name }}" -like "v*") { "${{ github.ref_name }}" } else { "${{ github.event.inputs.tag }}" }
+          if (-not $tag) { $tag = "v1.0.0" }
+          New-Item -ItemType Directory -Force -Path release_stage | Out-Null
+          Copy-Item "dist/EasySMX D10 Studio.exe" release_stage/
+          Copy-Item "README.md", "LICENSE" release_stage/
+          $zipName = "EasySMX-D10-Studio-$tag-win64.zip"
+          Compress-Archive -Path release_stage/* -DestinationPath $zipName -Force
+          "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+          "ZIP_NAME=$zipName" >> $env:GITHUB_ENV
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $exists = gh release view "$env:RELEASE_TAG" 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "$env:RELEASE_TAG" "$env:ZIP_NAME" --clobber
+          } else {
+            gh release create "$env:RELEASE_TAG" "$env:ZIP_NAME" `
+              --title "EasySMX D10 Studio $env:RELEASE_TAG" `
+              --notes "Portable Windows release of EasySMX D10 Studio (no Python installation required). Extract the ZIP and run EasySMX D10 Studio.exe with the controller connected over USB in D-Input mode."
+          }
