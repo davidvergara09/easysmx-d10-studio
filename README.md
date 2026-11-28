@@ -5,10 +5,7 @@
 </p>
 
 <p align="center">
-  🌐 <strong>Language:</strong> <strong>English</strong> &nbsp;|&nbsp; <a href="README.es.md">Español</a>
-</p>
-
-<p align="center">
+  <a href="https://github.com/davidvergara09/easysmx-d10-studio/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/davidvergara09/easysmx-d10-studio/actions/workflows/tests.yml/badge.svg"></a>
   <img alt="Platform: Windows 10/11" src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D4?logo=windows">
   <img alt="Python: 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white">
   <img alt="Safety: Anti-Brick Guard Active" src="https://img.shields.io/badge/Anti--Brick-OTA%200x53%200x11%20Blocked-10B981">
