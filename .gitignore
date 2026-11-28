@@ -1,0 +1,34 @@
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+.venv/
+venv/
+env/
+
+# Build & packaging outputs
+build/
+dist/
+*.spec
+
+# Official OEM updaters / firmware dumps (do not redistribute in Git)
+*.exe
+*.msi
+*.bin
+*.fw
+*.hex
+*.zip
+
+# Logs, temporary captures & personal profiles
+*.log
+*.tmp
+*.bak
+*_profile.json
+
+# Editors & OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

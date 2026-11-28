@@ -1,0 +1,300 @@
+"""Unit tests for EasySMX D10 protocol codec, safety guards, and mock client."""
+
+from __future__ import annotations
+
+import pathlib
+import sys
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+from d10_configurator.protocol import (  # noqa: E402
+    CMD_READ_ALL_CFG,
+    CMD_READ_MACROS,
+    CMD_READ_REMAPS,
+    CMD_READ_RGB,
+    CMD_SAVE_FLASH,
+    CMD_SET_MACRO,
+    CMD_SET_REMAP,
+    CMD_SET_RGB_COLOR,
+    CMD_SET_RGB_MODE,
+    CMD_SET_STICK_ADV,
+    CMD_SET_STICK_CURVES,
+    CMD_SET_TRIGGER_BOUNDS,
+    CMD_SET_TRIGGER_CURVE,
+    CMD_STATUS,
+    BackButtonMacro,
+    ControllerProfile,
+    D10Client,
+    MacroStep,
+    REPORT_ID_IN,
+    REPORT_ID_OUT,
+    REPORT_SIZE,
+    RgbConfig,
+    SafetyError,
+    StickConfig,
+    TriggerConfig,
+    assert_packet_safe,
+    build_tx_packet,
+    decode_all_cfg,
+    decode_macros,
+    decode_remaps,
+    decode_rgb,
+    decode_status,
+    decode_telemetry,
+    encode_macro_clear,
+    encode_macro_step,
+    encode_remap,
+    encode_rgb_color,
+    encode_rgb_mode,
+    encode_stick_adv,
+    encode_trigger_bounds,
+    encode_trigger_curve,
+)
+
+
+class MockTransport:
+    def __init__(self, script=None) -> None:
+        self.tx_packets: list[bytes] = []
+        self.rx_queue: list[bytes] = list(script or [])
+        self.closed = False
+
+    def queue_reply(self, cmd: int, seq: int, body: bytes) -> None:
+        frame = bytes([len(body) + 3, cmd]) + body + bytes([seq])
+        self.rx_queue.append((bytes([REPORT_ID_IN]) + frame).ljust(REPORT_SIZE, b"\x00"))
+
+    def write_report(self, packet64: bytes) -> None:
+        assert_packet_safe(packet64)
+        self.tx_packets.append(packet64)
+        # Dynamic single ACK response for write commands if queue empty
+        if not self.rx_queue:
+            frame_len = packet64[1]
+            cmd = packet64[2]
+            seq = packet64[frame_len]
+            if cmd == CMD_STATUS:
+                self.queue_reply(cmd, seq, bytes([0x01, 0x01, 0x01, 0x55, 0x00]))
+            else:
+                self.queue_reply(cmd, seq, bytes([0x00]))
+
+    def read_report(self, timeout_ms: int = 40):
+        if self.rx_queue:
+            return self.rx_queue.pop(0)
+        return None
+
+    def drain(self) -> int:
+        # Preserve scripted non-telemetry messages ONLY if needed? Here drain drops stale telemetry
+        kept = []
+        dropped = 0
+        for p in self.rx_queue:
+            if p[0] == REPORT_ID_IN and p[1] == 0x1B and p[2] == 0x74:
+                dropped += 1
+            else:
+                kept.append(p)
+        self.rx_queue = kept
+        return dropped
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class ProtocolTests(unittest.TestCase):
+    def test_ota_packet_is_strictly_blocked(self) -> None:
+        with self.assertRaises(SafetyError):
+            build_tx_packet(0x53, [0x11, 0x00, 0x01], seq=1)
+        with self.assertRaises(SafetyError):
+            bad_pkt = bytes([0x05, 0x06, 0x53, 0x11, 0x00, 0x01, 0x02]).ljust(64, b"\x00")
+            assert_packet_safe(bad_pkt)
+
+    def test_frame_layout(self) -> None:
+        pkt = build_tx_packet(CMD_STATUS, [0x00], seq=0x11)
+        self.assertEqual(len(pkt), 64)
+        self.assertEqual(pkt[:5], bytes([0x05, 0x04, 0x31, 0x00, 0x11]))
+
+    def test_rgb_encoders_and_decoders(self) -> None:
+        cmd_c, args_c = encode_rgb_color(0x12, 0x34, 0x56)
+        self.assertEqual(cmd_c, CMD_SET_RGB_COLOR)
+        self.assertEqual(args_c, [0x01, 0x01, 0x12, 0x34, 0x56])
+
+        cmd_m, args_m = encode_rgb_mode(True, 80, 50, 0)
+        self.assertEqual(cmd_m, CMD_SET_RGB_MODE)
+        self.assertEqual(args_m, [0x01, 0x01, 80, 50, 0, 0])
+
+        # Live hardware capture with Solid + 123456:
+        raw_solid = bytes.fromhex("01 01 01 01 01 01 01 09 01 50 32 00 00 01 12 34 56")
+        cfg_solid = decode_rgb(raw_solid)
+        self.assertTrue(cfg_solid.enabled)
+        self.assertEqual(cfg_solid.mode, 0)
+        self.assertEqual(cfg_solid.brightness, 80)
+        self.assertEqual(cfg_solid.speed, 50)
+        self.assertTrue(cfg_solid.has_color)
+        self.assertEqual((cfg_solid.r, cfg_solid.g, cfg_solid.b), (0x12, 0x34, 0x56))
+
+        # Live hardware capture with Rainbow (no single color):
+        raw_rainbow = bytes.fromhex("01 01 01 01 01 01 01 06 01 64 32 02 00 00")
+        cfg_rainbow = decode_rgb(raw_rainbow, fallback_color=(1, 2, 3))
+        self.assertEqual(cfg_rainbow.mode, 2)
+        self.assertEqual(cfg_rainbow.brightness, 100)
+        self.assertFalse(cfg_rainbow.has_color)
+        self.assertEqual((cfg_rainbow.r, cfg_rainbow.g, cfg_rainbow.b), (1, 2, 3))
+
+    def test_decode_live_remaps_and_cfg(self) -> None:
+        raw_remap = bytes.fromhex(
+            "36 00 a1 a1 00 a0 a0 00 a3 a3 00 a2 a2 00 a4 a4 00 a7 a7 00 a5 a5 "
+            "00 a8 a8 00 d2 d2 00 d4 d4 00 d3 d3 00 d1 d1 00 a6 a6 00 a9 a9 00 "
+            "ab ab 00 aa aa 00 01 a6 00 02 a1"
+        )
+        remaps = decode_remaps(raw_remap)
+        self.assertEqual(len(remaps), 18)
+        self.assertEqual(remaps[0x01], 0xA6)  # M1 -> L3
+        self.assertEqual(remaps[0x02], 0xA1)  # M2 -> B
+        self.assertEqual(remaps[0xA0], 0xA0)
+
+        raw_cfg = bytes.fromhex(
+            "18 a1 02 0c a0 02 0c a3 02 0c a2 02 0c a4 02 0c a7 02 0c a5 02 0c a8 02 0c "
+            "12 08 5f 00 00 02 1e 1e 46 46 08 5f 00 00 02 1e 1e 46 46 "
+            "25 00 0a 64 64 00 0a 64 64 00 0a 64 64 00 0a 64 64 00 "
+            "00 64 00 a8 00 02 1e 1e 46 46 00 64 00 a8 00 02 1e 1e 46 46 "
+            "02 64 64 "
+            "09 00 00 00 00 00 00 a5 00 00"
+        )
+        prof = decode_all_cfg(raw_cfg)
+        self.assertEqual(prof.left_stick.inner_deadzone, 10)
+        self.assertEqual(prof.left_stick.outer_limit, 100)
+        self.assertEqual(prof.left_trigger.min_deadzone, 8)
+        self.assertEqual(prof.left_trigger.max_limit, 95)
+        self.assertEqual((prof.rumble.left, prof.rumble.right), (100, 100))
+        self.assertEqual(prof.turbos[0xA0].rate_hz, 12)
+        self.assertEqual(prof.turbos[0xA0].mode, 2)
+
+    def test_decode_macros_empty_and_populated(self) -> None:
+        raw_empty = bytes.fromhex(
+            "01 01 00 00 00 00 01 00 00 00 00 00 00 "
+            "02 01 00 00 00 00 01 00 00 00 00 00 00"
+        )
+        macros = decode_macros(raw_empty)
+        self.assertFalse(macros[0x01].active)
+        self.assertFalse(macros[0x02].active)
+
+        # Populated 2-step macro on M1 (A+LB hold 50 wait 20, X hold 100 wait 30)
+        raw_pop = bytes([
+            0x01, 0x02, 0, 0, 0, 0, 2,
+            0x00, 0x00, 50, 0x00, 20, 2, 0xA0, 0xA4,
+            0x01, 0x00, 100, 0x00, 30, 1, 0xA2,
+            0x02, 0x01, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+        ])
+        macros2 = decode_macros(raw_pop)
+        self.assertTrue(macros2[0x01].active)
+        self.assertEqual(macros2[0x01].trigger_mode, 2)
+        self.assertEqual(len(macros2[0x01].steps), 2)
+        self.assertEqual(macros2[0x01].steps[0].buttons, [0xA0, 0xA4])
+        self.assertEqual(macros2[0x01].steps[0].hold_ms, 50)
+        self.assertEqual(macros2[0x01].steps[0].wait_ms, 20)
+        self.assertEqual(macros2[0x01].steps[1].buttons, [0xA2])
+        self.assertFalse(macros2[0x02].active)
+
+    def test_macro_and_stick_encoders(self) -> None:
+        cmd, args = encode_macro_clear(0x01)
+        pkt = build_tx_packet(cmd, args, seq=9)
+        self.assertEqual(pkt[1], 11)  # frame_len >= 10
+        self.assertEqual(args[2], 0xFF)
+
+        cmd_s, args_s = encode_macro_step(
+            0x02, 2, 0, MacroStep(buttons=[0xA0, 0xA7], hold_ms=300, wait_ms=40)
+        )
+        self.assertEqual(cmd_s, CMD_SET_MACRO)
+        self.assertEqual(args_s[:7], [0x02, 2, 0, 0x01, 0x2C, 0x00, 0x28])
+        self.assertEqual(args_s[7:], [0xA0, 0xA7])
+
+        c_st, a_st = encode_stick_adv(
+            0, StickConfig(inner_deadzone=12, outer_limit=98, invert_x=True, p1_x=25, p2_x=75, p1_y=20, p2_y=80)
+        )
+        self.assertEqual(c_st, CMD_SET_STICK_ADV)
+        self.assertEqual(a_st, [0, 12, 98, 25, 75, 1, 12, 98, 20, 80, 0])
+
+        c_tb, a_tb = encode_trigger_bounds(TriggerConfig(5, 90), TriggerConfig(10, 100))
+        self.assertEqual((c_tb, a_tb), (CMD_SET_TRIGGER_BOUNDS, [5, 90, 10, 100]))
+
+        c_tc, a_tc = encode_trigger_curve(1, TriggerConfig(p1_x=15, p1_y=25, p2_x=65, p2_y=85))
+        self.assertEqual((c_tc, a_tc), (CMD_SET_TRIGGER_CURVE, [4, 0, 0, 15, 25, 65, 85]))
+
+    def test_profile_json_roundtrip(self) -> None:
+        prof = ControllerProfile()
+        prof.remaps[0x01] = 0xA6
+        prof.macros[0x02] = BackButtonMacro(
+            button_code=0x02,
+            trigger_mode=2,
+            steps=[MacroStep(buttons=[0xA0, 0xA4], hold_ms=120, wait_ms=30)],
+        )
+        prof.rgb = RgbConfig(enabled=True, mode=0, brightness=75, speed=40, r=255, g=10, b=20, has_color=True)
+        prof.left_stick.invert_y = True
+
+        restored = ControllerProfile.from_json(prof.to_json())
+        self.assertEqual(restored.remaps[0x01], 0xA6)
+        self.assertTrue(restored.macros[0x02].active)
+        self.assertEqual(restored.macros[0x02].steps[0].buttons, [0xA0, 0xA4])
+        self.assertEqual((restored.rgb.r, restored.rgb.g, restored.rgb.b), (255, 10, 20))
+        self.assertTrue(restored.left_stick.invert_y)
+
+    def test_telemetry_decoder_and_mock_client(self) -> None:
+        # Real hardware packet captured from MI_02 (bytes 15..26 = <6h IMU)
+        raw_t = bytes.fromhex(
+            "04 1b 74 06 00 10 01 00 00 80 40 c0 ff 20 80 d6 00 d3 ff 20 0d 08 00 0b 00 fe ff 00"
+        ).ljust(64, b"\x00")
+        t = decode_telemetry(raw_t)
+        self.assertIsNotNone(t)
+        assert t is not None
+        self.assertEqual(t.buttons_byte4, 0x10)
+        self.assertEqual(t.buttons_byte5, 0x01)
+        self.assertEqual((t.lx, t.ly, t.rx, t.ry), (0x80, 0x40, 0xC0, 0xFF))
+        self.assertEqual((t.lt, t.rt), (0x20, 0x80))
+        self.assertEqual(t.imu_raw, (214, -45, 3360, 8, 11, -2))
+
+        tr = MockTransport()
+        client = D10Client(tr)
+        st = client.read_status()
+        self.assertEqual(st.battery_pct, 0x55)
+
+        prof = ControllerProfile()
+        prof.remaps[0x01] = 0xA6
+        prof.left_stick = StickConfig(inner_deadzone=10, outer_limit=100, invert_x=False, invert_y=False, p1_x=30, p1_y=30, p2_x=70, p2_y=70)
+        client.apply_full_profile_ram(prof)
+        client.save_to_flash()
+        cmds = [p[2] for p in tr.tx_packets]
+        self.assertIn(CMD_SET_REMAP, cmds)
+        self.assertIn(CMD_SET_RGB_MODE, cmds)
+        self.assertIn(CMD_SET_STICK_ADV, cmds)
+        self.assertNotIn(CMD_SET_STICK_CURVES, cmds)  # cmd 62 must NOT clobber stick config
+        self.assertEqual(cmds[-1], CMD_SAVE_FLASH)
+
+    def test_firmware_rgb_modes_and_cycle_speeds(self) -> None:
+        import math
+        from d10_configurator.artwork import compute_14_led_colors, rgb_cycle_seconds
+
+        # Exact firmware cycle periods (`0x06940` + `0x13a34` on 10ms tick)
+        self.assertAlmostEqual(rgb_cycle_seconds(1, 0), 6.00)
+        self.assertAlmostEqual(rgb_cycle_seconds(1, 100), 2.00)
+        self.assertAlmostEqual(rgb_cycle_seconds(2, 0), 18.00)
+        self.assertAlmostEqual(rgb_cycle_seconds(2, 23), 15.24)
+        self.assertAlmostEqual(rgb_cycle_seconds(2, 100), 6.00)
+        self.assertAlmostEqual(rgb_cycle_seconds(3, 0), 13.20)
+        self.assertAlmostEqual(rgb_cycle_seconds(3, 100), 1.20)
+
+        # Mode 2 (Arcoíris): ALL 14 LEDs are identical solid color across R->Y->G->C->B->M
+        rainbow_leds = compute_14_led_colors(RgbConfig(enabled=True, mode=2, brightness=100, speed=50), 0.0)
+        self.assertEqual(len(set(rainbow_leds)), 1)
+        self.assertEqual(rainbow_leds[0], (255, 0, 0))
+        rainbow_yellow = compute_14_led_colors(RgbConfig(enabled=True, mode=2, brightness=100, speed=50), math.pi / 3.0)
+        self.assertEqual(len(set(rainbow_yellow)), 1)
+        self.assertEqual(rainbow_yellow[0], (255, 255, 0))
+
+        # Mode 3 (Cascada): mirrored symmetric 7-LED rainbow wave across both grips (L[0..6] == R[7..13])
+        wf_leds = compute_14_led_colors(RgbConfig(enabled=True, mode=3, brightness=100, speed=50), 0.0)
+        self.assertEqual(
+            wf_leds[:7],
+            [(255, 0, 0), (255, 128, 0), (255, 255, 0), (128, 255, 0), (0, 255, 0), (0, 255, 128), (0, 255, 255)],
+        )
+        self.assertEqual(wf_leds[:7], wf_leds[7:])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EasySMX D10 Studio</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left GameSir-style Navigation Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-badge">D10</div>
+        <div class="brand-meta">
+          <div class="brand-title">EasySMX D10</div>
+          <div class="brand-sub" id="fwLabel">Studio USB · MI_02</div>
+        </div>
+      </div>
+
+      <div class="status-card" id="statusCard">
+        <div class="status-top">
+          <span class="status-dot" id="connDot"></span>
+          <span class="status-text" id="connTitle">Buscando mando...</span>
+        </div>
+        <div class="status-sub" id="connSubtitle">Detectando puerto D-Input</div>
+        <div class="battery-row">
+          <span class="battery-lbl">Batería</span>
+          <div class="battery-bar-wrap"><div class="battery-bar-fill" id="battBar" style="width:0%"></div></div>
+          <span class="battery-pct" id="battPct">--%</span>
+        </div>
+        <button class="btn btn-subtle btn-full" id="btnReconnect">Reconectar / Leer perfil</button>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="home">
+          <svg viewBox="0 0 24 24" class="nav-ico"><path d="M6 12h4m-2-2v4m7-1h.01M18 11h.01M7 6h10a5 5 0 0 1 4.9 6l-1 5A3 3 0 0 1 18 19a2.8 2.8 0 0 1-2.2-1.1L14.5 16h-5l-1.3 1.9A2.8 2.8 0 0 1 6 19a3 3 0 0 1-2.9-2l-1-5A5 5 0 0 1 7 6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div>
+            <div class="nav-name">Vista General</div>
+            <div class="nav-desc">Resumen y prueba rápida</div>
+          </div>
+        </button>
+
+        <button class="nav-item" data-tab="buttons">
+          <svg viewBox="0 0 24 24" class="nav-ico"><circle cx="12" cy="6" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="18" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="6" cy="12" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="18" cy="12" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+          <div>
+            <div class="nav-name">Botones y M1/M2</div>
+            <div class="nav-desc">Palancas, combos y macros</div>
+          </div>
+        </button>
+
+        <button class="nav-item" data-tab="sticks">
+          <svg viewBox="0 0 24 24" class="nav-ico"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <div>
+            <div class="nav-name">Sticks y Gatillos</div>
+            <div class="nav-desc">Zonas muertas y curvas</div>
+          </div>
+        </button>
+
+        <button class="nav-item" data-tab="rgb">
+          <svg viewBox="0 0 24 24" class="nav-ico"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4a8 8 0 0 1 6.9 4l-6.9 4V4Z" fill="currentColor" opacity="0.5"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/></svg>
+          <div>
+            <div class="nav-name">Iluminación RGB</div>
+            <div class="nav-desc">Rueda cromática y efectos</div>
+          </div>
+        </button>
+
+        <button class="nav-item" data-tab="extras">
+          <svg viewBox="0 0 24 24" class="nav-ico"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          <div>
+            <div class="nav-name">Vibración, Turbo e IMU</div>
+            <div class="nav-desc">Motores, ráfaga, giro y USB</div>
+          </div>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="shield-pill">
+          <span class="shield-icon">🛡️</span>
+          <div>
+            <div class="shield-title">Anti-Brick Activo</div>
+            <div class="shield-sub">OTA 0x53 0x11 bloqueado</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Studio Area -->
+    <div class="main-area">
+      <!-- Mode Alert Banner (visible in X-Input or Disconnected) -->
+      <div class="mode-banner hidden" id="modeBanner">
+        <div class="banner-body">
+          <strong id="bannerTitle">Mando en modo X-Input</strong>
+          <span id="bannerDesc">Pásalo a D-Input (Select + Start 2s o interruptor trasero) para aplicar o leer cambios. Tus ediciones en pantalla se conservan automáticamente.</span>
+        </div>
+        <button class="btn btn-subtle" id="btnBannerCheck">Comprobar ahora</button>
+      </div>
+
+      <!-- Scrollable Studio Stage -->
+      <main class="stage-scroll">
+        <div class="stage-container">
+
+          <!-- TAB 1: VISTA GENERAL (GameSir Home Dashboard) -->
+          <section class="tab-view active" id="tab-home">
+            <div class="home-hero">
+              <div class="controller-hero-card">
+                <div class="stage-toolbar">
+                  <div class="pill-group" id="homeSidePills">
+                    <button class="pill active" data-side="front">Vista Frontal</button>
+                    <button class="pill" data-side="rear">Vista Trasera (M1 / M2)</button>
+                  </div>
+                  <label class="toggle-chip">
+                    <input type="checkbox" id="chkShowDock" />
+                    <span class="switch-mini"></span>
+                    <span>Base de carga Dock RGB</span>
+                  </label>
+                </div>
+
+                <div class="svg-host svg-host-lg" id="homeSvgHost"></div>
+
+                <div class="live-strip">
+                  <div class="live-chip">LS <span id="liveLsVal">128, 128</span></div>
+                  <div class="live-chip">RS <span id="liveRsVal">128, 128</span></div>
+                  <div class="live-meter-wrap">
+                    <span>LT</span>
+                    <div class="mini-track"><div class="mini-fill" id="liveLtBar"></div></div>
+                    <span id="liveLtVal">0</span>
+                  </div>
+                  <div class="live-meter-wrap">
+                    <span>RT</span>
+                    <div class="mini-track"><div class="mini-fill" id="liveRtBar"></div></div>
+                    <span id="liveRtVal">0</span>
+                  </div>
+                  <div class="live-chip live-chip-accent" id="liveBtnsSummary">En reposo</div>
+                </div>
+              </div>
+
+              <div class="quick-grid">
+                <div class="quick-card clickable" data-jump="buttons">
+                  <div class="qc-head">
+                    <span class="qc-label">Palancas Traseras M1 / M2</span>
+                    <span class="qc-arrow">Configurar →</span>
+                  </div>
+                  <div class="qc-value" id="qcBackSummary">M1 → A · M2 → Y</div>
+                  <div class="qc-foot" id="qcRemapCount">Mapeo estándar activo</div>
+                </div>
+
+                <div class="quick-card clickable" data-jump="rgb">
+                  <div class="qc-head">
+                    <span class="qc-label">Iluminación RGB</span>
+                    <span class="qc-arrow">Personalizar →</span>
+                  </div>
+                  <div class="qc-rgb-row">
+                    <span class="qc-swatch" id="qcRgbDot"></span>
+                    <span class="qc-value" id="qcRgbSummary">Arcoíris · 100%</span>
+                  </div>
+                  <div class="qc-foot" id="qcRgbSub">Velocidad: 50%</div>
+                </div>
+
+                <div class="quick-card clickable" data-jump="sticks">
+                  <div class="qc-head">
+                    <span class="qc-label">Sticks TMR y Gatillos</span>
+                    <span class="qc-arrow">Ajustar curvas →</span>
+                  </div>
+                  <div class="qc-value" id="qcStickSummary">ZM 10% · Ext 100%</div>
+                  <div class="qc-foot" id="qcTrigSummary">LT 8–95% · RT 8–95%</div>
+                </div>
+
+                <div class="quick-card">
+                  <div class="qc-head">
+                    <span class="qc-label">Motores y Turbo</span>
+                    <button class="btn-link" data-jump="extras">Abrir todo →</button>
+                  </div>
+                  <div class="qc-value" id="qcRumbleSummary">Izq. 100% · Der. 100%</div>
+                  <div class="qc-actions">
+                    <button class="btn btn-primary btn-sm" id="btnHomeTestRumble">Probar vibración ⚡</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 2: BOTONES Y M1/M2 (Interactive Visual Callouts) -->
+          <section class="tab-view" id="tab-buttons">
+            <div class="split-2col">
+              <div class="card stage-card">
+                <div class="card-head">
+                  <div>
+                    <h2>Diagrama Interactivo de Controles</h2>
+                    <p class="muted">Haz clic directamente en cualquier botón o palanca del mando para configurarlo</p>
+                  </div>
+                  <div class="pill-group" id="btnSidePills">
+                    <button class="pill active" data-side="front">Frontal</button>
+                    <button class="pill" data-side="rear">Trasera (M1 / M2)</button>
+                  </div>
+                </div>
+                <div class="svg-host svg-host-md" id="btnSvgHost"></div>
+                <div class="btn-palette-quick" id="quickButtonSelector"></div>
+              </div>
+
+              <div class="card editor-card" id="buttonEditorCard">
+                <div class="editor-header">
+                  <div>
+                    <span class="badge-chip" id="editCtrlBadge">M1</span>
+                    <h2 id="editCtrlTitle">Palanca Trasera M1 (Izquierda)</h2>
+                  </div>
+                  <button class="btn btn-subtle btn-sm" id="btnResetAll1to1">Restaurar todo 1:1</button>
+                </div>
+
+                <!-- Mode panel for M1 / M2 -->
+                <div id="backEditorSection">
+                  <div class="seg-bar" id="backModeSeg">
+                    <button class="seg-btn" data-mode="off">Desactivado</button>
+                    <button class="seg-btn active" data-mode="remap">1 Botón</button>
+                    <button class="seg-btn" data-mode="chord">Combo</button>
+                    <button class="seg-btn" data-mode="macro">Macro (16 pasos)</button>
+                  </div>
+
+                  <div class="subpanel" id="backPanelOff">
+                    <div class="empty-hint">Esta palanca trasera quedará libre y no ejecutará ninguna acción.</div>
+                  </div>
+
+                  <div class="subpanel" id="backPanelRemap">
+                    <label class="field-lbl">Elige el botón que activará esta palanca:</label>
+                    <div class="gamepad-btn-grid" id="backSingleTargetGrid"></div>
+                  </div>
+
+                  <div class="subpanel" id="backPanelChord">
+                    <label class="field-lbl">Activa varios botones simultáneos al pulsar:</label>
+                    <div class="gamepad-btn-grid" id="backChordGrid"></div>
+                    <div class="chord-summary" id="chordSummaryLbl">Ningún botón seleccionado</div>
+                  </div>
+
+                  <div class="subpanel" id="backPanelMacro">
+                    <div class="macro-top">
+                      <label class="field-lbl">Disparo de macro:</label>
+                      <select class="select-input" id="macroTriggerSelect"></select>
+                    </div>
+                    <div class="macro-list" id="macroStepList"></div>
+                    <div class="macro-toolbar">
+                      <button class="btn btn-primary btn-sm" id="btnAddMacroStep">+ Añadir paso</button>
+                      <button class="btn btn-subtle btn-sm" id="btnClearMacro">Vaciar macro</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Standard button remap panel -->
+                <div id="stdEditorSection" class="hidden">
+                  <label class="field-lbl" id="stdRemapDesc">Al pulsar este botón físico, el mando enviará:</label>
+                  <div class="gamepad-btn-grid" id="stdTargetGrid"></div>
+                  <div class="std-actions-row">
+                    <button class="btn btn-subtle btn-sm" id="btnResetSingleBtn">Volver a función original</button>
+                  </div>
+                </div>
+
+                <div class="active-remaps-box">
+                  <div class="active-remaps-title">Reasignaciones activas</div>
+                  <div class="active-remaps-tags" id="activeRemapsTags"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 3: STICKS Y GATILLOS -->
+          <section class="tab-view" id="tab-sticks">
+            <div class="sticks-layout">
+              <div class="stick-card-row">
+                <!-- Left Stick -->
+                <div class="card stick-panel" data-stick="left_stick">
+                  <div class="card-head">
+                    <h2>Stick Izquierdo (LS)</h2>
+                    <div class="preset-group">
+                      <button class="chip-btn" data-preset="linear" data-target="left_stick">Lineal</button>
+                      <button class="chip-btn" data-preset="fps" data-target="left_stick">FPS Precisión</button>
+                      <button class="chip-btn" data-preset="agile" data-target="left_stick">Ágil</button>
+                    </div>
+                  </div>
+                  <div class="stick-visuals">
+                    <div class="canvas-box">
+                      <canvas id="lsRingCanvas" width="184" height="184"></canvas>
+                      <span>Rango en vivo (ZM / Ext)</span>
+                    </div>
+                    <div class="canvas-box">
+                      <canvas id="lsCurveCanvas" width="184" height="184" class="interactive-curve"></canvas>
+                      <span>Arrastra P1 / P2 en la curva</span>
+                    </div>
+                  </div>
+                  <div class="sliders-stack" id="lsSliders"></div>
+                  <div class="toggle-row">
+                    <label class="toggle-chip"><input type="checkbox" id="lsInvX" /><span class="switch-mini"></span><span>Invertir Eje X</span></label>
+                    <label class="toggle-chip"><input type="checkbox" id="lsInvY" /><span class="switch-mini"></span><span>Invertir Eje Y</span></label>
+                  </div>
+                </div>
+
+                <!-- Right Stick -->
+                <div class="card stick-panel" data-stick="right_stick">
+                  <div class="card-head">
+                    <h2>Stick Derecho (RS)</h2>
+                    <div class="preset-group">
+                      <button class="chip-btn" data-preset="linear" data-target="right_stick">Lineal</button>
+                      <button class="chip-btn" data-preset="fps" data-target="right_stick">FPS Precisión</button>
+                      <button class="chip-btn" data-preset="agile" data-target="right_stick">Ágil</button>
+                    </div>
+                  </div>
+                  <div class="stick-visuals">
+                    <div class="canvas-box">
+                      <canvas id="rsRingCanvas" width="184" height="184"></canvas>
+                      <span>Rango en vivo (ZM / Ext)</span>
+                    </div>
+                    <div class="canvas-box">
+                      <canvas id="rsCurveCanvas" width="184" height="184" class="interactive-curve"></canvas>
+                      <span>Arrastra P1 / P2 en la curva</span>
+                    </div>
+                  </div>
+                  <div class="sliders-stack" id="rsSliders"></div>
+                  <div class="toggle-row">
+                    <label class="toggle-chip"><input type="checkbox" id="rsInvX" /><span class="switch-mini"></span><span>Invertir Eje X</span></label>
+                    <label class="toggle-chip"><input type="checkbox" id="rsInvY" /><span class="switch-mini"></span><span>Invertir Eje Y</span></label>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Triggers LT & RT -->
+              <div class="triggers-row">
+                <div class="card trigger-card" data-trig="left_trigger">
+                  <div class="card-head">
+                    <div class="trig-title-grp">
+                      <h2>Gatillo Izquierdo (LT)</h2>
+                      <span class="trig-live-pill" id="ltLiveReadout">0 / 255</span>
+                    </div>
+                    <div class="preset-group">
+                      <button class="chip-btn" data-tpreset="std" data-target="left_trigger">Estándar</button>
+                      <button class="chip-btn" data-tpreset="hair" data-target="left_trigger">Hair Trigger FPS</button>
+                    </div>
+                  </div>
+                  <div class="trig-meter"><div class="trig-meter-fill" id="ltTabFill"></div></div>
+                  <div class="trig-fields-grid" id="ltFields"></div>
+                </div>
+
+                <div class="card trigger-card" data-trig="right_trigger">
+                  <div class="card-head">
+                    <div class="trig-title-grp">
+                      <h2>Gatillo Derecho (RT)</h2>
+                      <span class="trig-live-pill" id="rtLiveReadout">0 / 255</span>
+                    </div>
+                    <div class="preset-group">
+                      <button class="chip-btn" data-tpreset="std" data-target="right_trigger">Estándar</button>
+                      <button class="chip-btn" data-tpreset="hair" data-target="right_trigger">Hair Trigger FPS</button>
+                    </div>
+                  </div>
+                  <div class="trig-meter"><div class="trig-meter-fill" id="rtTabFill"></div></div>
+                  <div class="trig-fields-grid" id="rtFields"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 4: ILUMINACIÓN RGB (Color Wheel + Accurate Solid Rainbow & Speed) -->
+          <section class="tab-view" id="tab-rgb">
+            <div class="split-2col rgb-split">
+              <div class="card stage-card">
+                <div class="card-head">
+                  <div>
+                    <h2>Iluminación en el EasySMX D10</h2>
+                    <p class="muted">Calibrado por firmware: en Arcoíris todo el mando cambia gradualmente (6s–18s); en Cascada fluye una onda multicolor</p>
+                  </div>
+                  <label class="toggle-chip">
+                    <input type="checkbox" id="rgbShowDockChk" />
+                    <span class="switch-mini"></span>
+                    <span>Base Dock</span>
+                  </label>
+                </div>
+                <div class="svg-host svg-host-lg" id="rgbSvgHost"></div>
+              </div>
+
+              <div class="card rgb-controls-card">
+                <div class="card-head">
+                  <h2>Estudio RGB</h2>
+                  <label class="toggle-chip">
+                    <input type="checkbox" id="rgbEnabledChk" checked />
+                    <span class="switch-mini"></span>
+                    <span>Encender LEDs</span>
+                  </label>
+                </div>
+
+                <div class="rgb-modes-grid" id="rgbModesGrid">
+                  <button class="mode-tile" data-rmode="0"><strong>Fijo</strong><span>Color sólido</span></button>
+                  <button class="mode-tile" data-rmode="1"><strong>Respiración</strong><span>Pulso lineal (2s–6s)</span></button>
+                  <button class="mode-tile active" data-rmode="2"><strong>Arcoíris</strong><span>Sólido gradual (6s–18s)</span></button>
+                  <button class="mode-tile" data-rmode="3"><strong>Cascada</strong><span>Onda 14 LEDs (1.2s–13.2s)</span></button>
+                </div>
+
+                <div class="wheel-section">
+                  <div class="wheel-wrap">
+                    <canvas id="colorWheelCanvas" width="210" height="210"></canvas>
+                  </div>
+                  <div class="wheel-aside">
+                    <div class="color-preview-pill">
+                      <span class="color-dot-lg" id="rgbSwatchLg"></span>
+                      <div>
+                        <div class="hex-code" id="rgbHexText">#0073FF</div>
+                        <div class="rgb-nums" id="rgbNumsText">R 0 · G 115 · B 255</div>
+                      </div>
+                    </div>
+                    <div class="swatches-grid" id="rgbPresetSwatches"></div>
+                  </div>
+                </div>
+
+                <div class="sliders-stack">
+                  <div class="slider-row">
+                    <span>Brillo</span>
+                    <input type="range" id="rgbBrightRange" min="0" max="100" value="100" />
+                    <span class="val-pill" id="rgbBrightVal">100%</span>
+                  </div>
+                  <div class="slider-row">
+                    <span>Velocidad del efecto</span>
+                    <input type="range" id="rgbSpeedRange" min="0" max="100" value="50" />
+                    <span class="val-pill" id="rgbSpeedVal">50%</span>
+                  </div>
+                </div>
+
+                <div class="rgb-live-footer">
+                  <label class="toggle-chip">
+                    <input type="checkbox" id="rgbLiveRamChk" checked />
+                    <span class="switch-mini"></span>
+                    <span>Aplicar al mando en vivo (RAM) mientras ajustas</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 5: VIBRACIÓN, TURBO, IMU Y MODOS USB -->
+          <section class="tab-view" id="tab-extras">
+            <div class="extras-grid">
+              <!-- Rumble Motors -->
+              <div class="card">
+                <div class="card-head">
+                  <h2>Motores de Vibración</h2>
+                  <button class="btn btn-primary btn-sm" id="btnExtrasRumble">Probar ahora ⚡</button>
+                </div>
+                <p class="muted mb-sm">Control independiente de los motores asimétricos alojados en los agarres.</p>
+                <div class="sliders-stack">
+                  <div class="slider-row">
+                    <span>Motor Izquierdo (Grave)</span>
+                    <input type="range" id="vibLeftRange" min="0" max="100" value="100" />
+                    <span class="val-pill" id="vibLeftVal">100%</span>
+                  </div>
+                  <div class="slider-row">
+                    <span>Motor Derecho (Agudo)</span>
+                    <input type="range" id="vibRightRange" min="0" max="100" value="100" />
+                    <span class="val-pill" id="vibRightVal">100%</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- IMU 6-Axis -->
+              <div class="card">
+                <div class="card-head">
+                  <h2>Sensor IMU 6-Ejes en Vivo</h2>
+                  <span class="badge-chip" id="imuStatusBadge">Telemetría MI_02</span>
+                </div>
+                <div class="imu-grid">
+                  <canvas id="imuHorizonCanvas" width="128" height="128"></canvas>
+                  <div class="imu-bars" id="imuBarsList"></div>
+                </div>
+              </div>
+
+              <!-- Turbo Rapid Fire -->
+              <div class="card">
+                <div class="card-head">
+                  <h2>Turbo / Disparo Rápido</h2>
+                  <button class="btn btn-subtle btn-sm" id="btnTurboAllOff">Apagar todo</button>
+                </div>
+                <div class="turbo-list" id="turboList"></div>
+              </div>
+
+              <!-- USB Mode & Diagnostics -->
+              <div class="card">
+                <div class="card-head">
+                  <h2>Modos X-Input / D-Input y Diagnóstico</h2>
+                  <span class="badge-chip badge-green">OTA Bloqueado</span>
+                </div>
+                <ul class="guide-list">
+                  <li><strong>Hot-Plug automático:</strong> Al pasar el mando a X-Input y volver a D-Input (<em>Select + Start 2s</em> o interruptor trasero), Studio reconecta sin perder tus cambios.</li>
+                  <li><strong>Uso en juegos (X-Input):</strong> Configura aquí en D-Input y pulsa <strong>Guardar en Flash</strong>; al cambiar a X-Input el mando mantiene macros, curvas y RGB.</li>
+                  <li><strong>Seguridad:</strong> El paquete OTA (<code>0x53 0x11</code>) está estrictamente bloqueado en protocolo e I/O HID.</li>
+                </ul>
+                <pre class="usb-diag-box" id="usbDiagBox">USB: escaneando...</pre>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </main>
+
+      <!-- Bottom Unified Action Bar -->
+      <footer class="action-bar">
+        <div class="action-status">
+          <span class="sync-dot" id="syncDot"></span>
+          <span id="syncText">Sincronizado con el mando</span>
+        </div>
+        <div class="action-buttons">
+          <button class="btn btn-subtle" id="btnExportJson">Exportar JSON</button>
+          <button class="btn btn-subtle" id="btnImportJson">Importar JSON</button>
+          <input type="file" id="importFileInput" accept=".json" class="hidden" />
+          <button class="btn btn-danger-outline" id="btnFactoryReset">Fábrica...</button>
+          <button class="btn btn-secondary" id="btnApplyRam">Aplicar en RAM</button>
+          <button class="btn btn-success" id="btnSaveFlash">Guardar en Flash (Permanente)</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Modal: Macro Step Editor -->
+  <div class="modal-backdrop hidden" id="macroModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="macroModalTitle">Nuevo paso de macro</h3>
+        <button class="modal-close" id="btnCloseMacroModal">×</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-lbl">Botones pulsados simultáneamente en este paso:</label>
+        <div class="gamepad-btn-grid" id="macroStepBtnsGrid"></div>
+        <div class="macro-timings-row">
+          <div>
+            <label class="field-lbl">Duración pulsación (ms, mín. 10)</label>
+            <input type="number" class="num-input" id="macroHoldInput" min="10" max="60000" step="10" value="50" />
+          </div>
+          <div>
+            <label class="field-lbl">Espera tras soltar (ms, mín. 10)</label>
+            <input type="number" class="num-input" id="macroWaitInput" min="10" max="60000" step="10" value="50" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-subtle" id="btnCancelMacroModal">Cancelar</button>
+        <button class="btn btn-primary" id="btnSaveMacroStep">Guardar paso</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Factory Reset Confirm -->
+  <div class="modal-backdrop hidden" id="factoryModal">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <h3>Restablecer valores de fábrica</h3>
+        <button class="modal-close" id="btnCloseFactoryModal">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">¿Seguro que quieres restaurar los mapeos, macros M1/M2, zonas muertas, curvas y RGB del mando a sus valores originales de fábrica?</p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-subtle" id="btnCancelFactory">Cancelar</button>
+        <button class="btn btn-danger" id="btnConfirmFactory">Sí, restablecer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="/assets/controller_svg.js"></script>
+  <script src="/assets/app.js"></script>
+</body>
+</html>

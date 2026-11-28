@@ -1,0 +1,3 @@
+# Required for Tkinter/Pillow fallback UI (`--tk`) and test suite (`d10_configurator.artwork`).
+# The primary Windows desktop UI runs natively on Python stdlib + Microsoft Edge (`--app`).
+pillow>=10.0.0

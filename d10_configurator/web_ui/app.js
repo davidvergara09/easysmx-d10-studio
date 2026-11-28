@@ -1,0 +1,1373 @@
+/* EasySMX D10 Studio Application Controller */
+(function () {
+  "use strict";
+
+  const state = {
+    catalog: null,
+    profile: null,
+    connected: false,
+    mode: "disconnected",
+    usb_instances: [],
+    dirty_ram: false,
+    dirty_flash: false,
+    event_seq: 0,
+    telemSeq: -1,
+    latestSample: null,
+    selectedCtrl: "M1",
+    editingMacroStepIdx: -1,
+    rgbPhase: 0,
+    imuEma: null,
+    imuShown: null,
+    lastFrameTime: performance.now(),
+    rgbLiveDebounce: null,
+    rumbleUntil: 0,
+    busy: false,
+    draggingCurve: null, // { stickKey, pointIdx }
+    draggingWheel: false,
+  };
+
+  const PREVIEW_TO_STD_KEY = {
+    A: "A", B: "B", X: "X", Y: "Y",
+    LB: "LB", RB: "RB", LT: "LT", RT: "RT",
+    LS: "L3", RS: "R3",
+    Select: "Select", Start: "Start",
+    D_UP: "Up", D_DOWN: "Down", D_LEFT: "Left", D_RIGHT: "Right",
+  };
+
+  let svgHome, svgBtn, svgRgb;
+
+  // ---- Helpers ----
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  function updateRangeFill(inp) {
+    if (!inp) return;
+    const lo = Number(inp.min || 0), hi = Number(inp.max || 100), val = Number(inp.value || 0);
+    const pct = hi > lo ? ((val - lo) / (hi - lo)) * 100 : 0;
+    inp.style.setProperty("--pct", clamp(pct, 0, 100).toFixed(1) + "%");
+  }
+
+  function refreshAllRangeFills() {
+    $$('input[type="range"]').forEach(updateRangeFill);
+  }
+
+  async function apiGet(url) {
+    const res = await fetch(url, { cache: "no-store" });
+    return res.json();
+  }
+
+  async function apiPost(url, payload = {}) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Error de comunicación");
+    return data;
+  }
+
+  function showToast(msg, kind = "info") {
+    const box = document.createElement("div");
+    box.className = "toast " + (kind === "err" ? "err" : kind === "ok" ? "ok" : "");
+    box.textContent = msg;
+    $("#toastContainer").appendChild(box);
+    setTimeout(() => box.remove(), 3400);
+  }
+
+  function btnSpecByCode(code) {
+    return (state.catalog?.standard_buttons || []).find((b) => b.code === code);
+  }
+
+  function btnSpecByKey(key) {
+    return (state.catalog?.standard_buttons || []).find((b) => b.key === key || b.short === key);
+  }
+
+  function markDirty() {
+    state.dirty_ram = true;
+    state.dirty_flash = true;
+    updateSyncStatusUI();
+    renderAllSummaries();
+    apiPost("/api/draft", { profile: state.profile }).catch(() => {});
+  }
+
+  function setBusy(on, labelText) {
+    state.busy = on;
+    $("#btnApplyRam").disabled = on || !state.connected;
+    $("#btnSaveFlash").disabled = on || !state.connected;
+    $("#btnFactoryReset").disabled = on || !state.connected;
+    if (on && labelText) {
+      $("#syncText").textContent = labelText;
+      $("#syncDot").className = "sync-dot ram";
+    } else {
+      updateSyncStatusUI();
+    }
+  }
+
+  // ---- Navigation & Previews ----
+  function switchTab(tabKey) {
+    $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabKey));
+    $$(".tab-view").forEach((v) => v.classList.toggle("active", v.id === "tab-" + tabKey));
+  }
+
+  function syncPreviewSides(side) {
+    [svgHome, svgBtn].forEach((w) => w && w.setSide(side));
+    $$("#homeSidePills .pill, #btnSidePills .pill").forEach((p) =>
+      p.classList.toggle("active", p.dataset.side === side)
+    );
+  }
+
+  function syncDockToggle(show) {
+    $("#chkShowDock").checked = show;
+    $("#rgbShowDockChk").checked = show;
+    [svgHome, svgBtn, svgRgb].forEach((w) => w && w.setShowDock(show));
+  }
+
+  // ---- Connection Chrome ----
+  function updateConnectionUI(snap) {
+    state.connected = !!snap.connected;
+    state.mode = snap.mode || "disconnected";
+    state.usb_instances = snap.usb_instances || [];
+    state.event_seq = snap.event_seq || 0;
+
+    const dot = $("#connDot");
+    const title = $("#connTitle");
+    const sub = $("#connSubtitle");
+    const banner = $("#modeBanner");
+
+    if (state.connected) {
+      dot.className = "status-dot ok";
+      title.textContent = "D-Input Conectado";
+      sub.textContent = "Interfaz MI_02 activa";
+      banner.classList.add("hidden");
+    } else if (state.mode === "xinput") {
+      dot.className = "status-dot warn";
+      title.textContent = "Modo X-Input";
+      sub.textContent = "Esperando retorno a D-Input";
+      $("#bannerTitle").textContent = "Mando detectado en modo X-Input (Xbox 360)";
+      $("#bannerDesc").textContent =
+        "En X-Input el firmware oculta el puerto HID. Tus cambios en pantalla se mantienen: cambia a D-Input (Select + Start 2s o switch trasero) y Studio reconectará automáticamente.";
+      banner.classList.remove("hidden");
+    } else {
+      dot.className = "status-dot err";
+      title.textContent = "Desconectado";
+      sub.textContent = "Conecta tu EasySMX D10 por USB";
+      $("#bannerTitle").textContent = "Mando no detectado en D-Input";
+      $("#bannerDesc").textContent =
+        snap.error || "Conecta el EasySMX D10 por USB y cambia a D-Input para leer o guardar cambios (reconexión automática activa).";
+      banner.classList.remove("hidden");
+    }
+
+    if (snap.info?.fw_label) $("#fwLabel").textContent = `Studio · ${snap.info.fw_label}`;
+    const batt = snap.status?.battery_pct;
+    $("#battPct").textContent = batt != null ? `${batt}%` : "--%";
+    $("#battBar").style.width = batt != null ? `${batt}%` : "0%";
+
+    $("#usbDiagBox").textContent = state.usb_instances.length
+      ? `Modo detectado: ${state.mode}\n` + state.usb_instances.join("\n")
+      : `Modo detectado: ${state.mode}\nNingún VID EasySMX D10 detectado.`;
+
+    $("#btnApplyRam").disabled = state.busy || !state.connected;
+    $("#btnSaveFlash").disabled = state.busy || !state.connected;
+    $("#btnFactoryReset").disabled = state.busy || !state.connected;
+    $("#btnHomeTestRumble").disabled = !state.connected;
+    $("#btnExtrasRumble").disabled = !state.connected;
+  }
+
+  function updateSyncStatusUI() {
+    if (state.busy) return;
+    const dot = $("#syncDot");
+    const txt = $("#syncText");
+    if (state.dirty_ram) {
+      dot.className = "sync-dot pending";
+      txt.textContent = "Cambios pendientes de aplicar al mando";
+    } else if (state.dirty_flash) {
+      dot.className = "sync-dot ram";
+      txt.textContent = "Activo en RAM (pulsa Guardar en Flash para conservarlo al apagar)";
+    } else {
+      dot.className = "sync-dot";
+      txt.textContent = "Sincronizado con el mando";
+    }
+  }
+
+  // ---- Back Buttons & Remaps ----
+  function getBackSummary(code) {
+    if (!state.profile) return "Libre";
+    const keyStr = String(code);
+    const mac = state.profile.macros?.[keyStr];
+    if (mac && mac.steps && mac.steps.length > 0) {
+      if (mac.steps.length === 1 && mac.steps[0].buttons.length > 1 && mac.steps[0].hold_ms <= 50) {
+        const names = mac.steps[0].buttons.map((c) => btnSpecByCode(c)?.short || "?");
+        return "→ " + names.join("+");
+      }
+      return `Macro (${mac.steps.length}p)`;
+    }
+    const dst = state.profile.remaps?.[keyStr] ?? code;
+    if (dst === code) return "Libre";
+    return "→ " + (btnSpecByCode(dst)?.short || "?");
+  }
+
+  function getBackMode(code) {
+    const mac = state.profile.macros?.[String(code)];
+    if (mac && mac.steps && mac.steps.length > 0) {
+      if (mac.steps.length === 1 && mac.steps[0].buttons.length > 1 && mac.steps[0].hold_ms <= 50) {
+        return "chord";
+      }
+      return "macro";
+    }
+    const dst = state.profile.remaps?.[String(code)] ?? code;
+    return dst !== code ? "remap" : "off";
+  }
+
+  function renderButtonsEditor() {
+    if (!state.profile || !state.catalog) return;
+    const cid = state.selectedCtrl;
+    const isBack = cid === "M1" || cid === "M2";
+
+    [svgHome, svgBtn].forEach((w) => w && w.setSelected(cid));
+
+    // Quick button pills under diagram
+    const quickHost = $("#quickButtonSelector");
+    quickHost.innerHTML = "";
+    [
+      { id: "M1", lbl: "M1 (Tras. Izq)" },
+      { id: "M2", lbl: "M2 (Tras. Der)" },
+      ...state.catalog.standard_buttons.map((b) => ({ id: b.key, lbl: b.short, code: b.code })),
+    ].forEach((item) => {
+      const chip = document.createElement("button");
+      const activeId = isBack ? cid : PREVIEW_TO_STD_KEY[cid] || cid;
+      chip.className = "quick-sel-chip" + (activeId === item.id ? " active" : "");
+      if (item.code && (state.profile.remaps[String(item.code)] ?? item.code) !== item.code) {
+        chip.classList.add("modified");
+      }
+      chip.textContent = item.lbl;
+      chip.onclick = () => {
+        const targetPreviewId =
+          Object.entries(PREVIEW_TO_STD_KEY).find(([, v]) => v === item.id)?.[0] || item.id;
+        state.selectedCtrl = targetPreviewId;
+        if (item.id === "M1" || item.id === "M2") syncPreviewSides("rear");
+        else syncPreviewSides("front");
+        renderButtonsEditor();
+      };
+      quickHost.appendChild(chip);
+    });
+
+    $("#backEditorSection").classList.toggle("hidden", !isBack);
+    $("#stdEditorSection").classList.toggle("hidden", isBack);
+
+    if (isBack) {
+      const code = cid === "M1" ? 1 : 2;
+      const keyStr = String(code);
+      $("#editCtrlBadge").textContent = cid;
+      $("#editCtrlTitle").textContent =
+        cid === "M1" ? "Palanca Trasera M1 (Izquierda)" : "Palanca Trasera M2 (Derecha)";
+
+      const mode = getBackMode(code);
+      $$("#backModeSeg .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+      ["off", "remap", "chord", "macro"].forEach((m) =>
+        $(`#backPanel${m.charAt(0).toUpperCase() + m.slice(1)}`).classList.toggle("hidden", m !== mode)
+      );
+
+      // Single Remap target grid
+      const curTarget = state.profile.remaps[keyStr] ?? code;
+      const singleGrid = $("#backSingleTargetGrid");
+      singleGrid.innerHTML = "";
+      state.catalog.standard_buttons.forEach((b) => {
+        const btn = document.createElement("button");
+        btn.className = "pad-key-btn" + (curTarget === b.code && mode === "remap" ? " selected" : "");
+        btn.textContent = b.short;
+        btn.title = b.label;
+        btn.onclick = () => {
+          state.profile.remaps[keyStr] = b.code;
+          state.profile.macros[keyStr] = { trigger_mode: 1, steps: [] };
+          markDirty();
+          renderButtonsEditor();
+        };
+        singleGrid.appendChild(btn);
+      });
+
+      // Chord grid
+      const mac = state.profile.macros[keyStr] || { trigger_mode: 1, steps: [] };
+      const chordSet = new Set(mac.steps?.[0]?.buttons || []);
+      const chordGrid = $("#backChordGrid");
+      chordGrid.innerHTML = "";
+      state.catalog.standard_buttons.forEach((b) => {
+        const btn = document.createElement("button");
+        const on = mode === "chord" && chordSet.has(b.code);
+        btn.className = "pad-key-btn" + (on ? " selected" : "");
+        btn.textContent = b.short;
+        btn.onclick = () => {
+          if (chordSet.has(b.code)) chordSet.delete(b.code);
+          else chordSet.add(b.code);
+          const list = Array.from(chordSet);
+          state.profile.remaps[keyStr] = code;
+          state.profile.macros[keyStr] = list.length
+            ? { trigger_mode: 0, steps: [{ buttons: list, hold_ms: 30, wait_ms: 10 }] }
+            : { trigger_mode: 0, steps: [] };
+          markDirty();
+          renderButtonsEditor();
+        };
+        chordGrid.appendChild(btn);
+      });
+      $("#chordSummaryLbl").textContent = chordSet.size
+        ? "Combo: " + Array.from(chordSet).map((c) => btnSpecByCode(c)?.short).join(" + ")
+        : "Selecciona 2 o más botones simultáneos";
+
+      // Macro trigger + list
+      const trigSel = $("#macroTriggerSelect");
+      trigSel.innerHTML = "";
+      state.catalog.macro_trigger_modes.forEach((t) => {
+        const opt = document.createElement("option");
+        opt.value = t.id;
+        opt.textContent = t.label;
+        opt.selected = (mac.trigger_mode ?? 1) === t.id;
+        trigSel.appendChild(opt);
+      });
+      trigSel.onchange = () => {
+        state.profile.macros[keyStr].trigger_mode = Number(trigSel.value);
+        markDirty();
+      };
+
+      const stepList = $("#macroStepList");
+      stepList.innerHTML = "";
+      const steps = mac.steps || [];
+      if (!steps.length) {
+        stepList.innerHTML = `<div class="empty-hint">Sin pasos aún. Pulsa "+ Añadir paso" para grabar la secuencia.</div>`;
+      } else {
+        steps.forEach((st, idx) => {
+          const row = document.createElement("div");
+          row.className = "macro-step-row";
+          const names = st.buttons.map((c) => btnSpecByCode(c)?.short || "?").join(" + ");
+          row.innerHTML = `
+            <div class="macro-step-info"><span>${idx + 1}. </span><strong>${names}</strong> · Puls ${st.hold_ms}ms · Esp ${st.wait_ms}ms</div>
+            <div class="macro-step-btns">
+              <button class="mini-icon-btn" data-act="up">↑</button>
+              <button class="mini-icon-btn" data-act="dn">↓</button>
+              <button class="mini-icon-btn" data-act="edit">Editar</button>
+              <button class="mini-icon-btn" data-act="del">×</button>
+            </div>`;
+          row.querySelector('[data-act="up"]').onclick = () => moveMacroStep(code, idx, -1);
+          row.querySelector('[data-act="dn"]').onclick = () => moveMacroStep(code, idx, 1);
+          row.querySelector('[data-act="edit"]').onclick = () => openMacroModal(code, idx);
+          row.querySelector('[data-act="del"]').onclick = () => {
+            steps.splice(idx, 1);
+            markDirty();
+            renderButtonsEditor();
+          };
+          stepList.appendChild(row);
+        });
+      }
+    } else {
+      const stdKey = PREVIEW_TO_STD_KEY[cid] || cid;
+      const spec = btnSpecByKey(stdKey) || state.catalog.standard_buttons[0];
+      const srcStr = String(spec.code);
+      const dstCode = state.profile.remaps[srcStr] ?? spec.code;
+
+      $("#editCtrlBadge").textContent = spec.short;
+      $("#editCtrlTitle").textContent = spec.label;
+      $("#stdRemapDesc").textContent = `Cuando pulses físicamente "${spec.short}", el mando emitirá:`;
+
+      const stdGrid = $("#stdTargetGrid");
+      stdGrid.innerHTML = "";
+      state.catalog.standard_buttons.forEach((dst) => {
+        const btn = document.createElement("button");
+        btn.className = "pad-key-btn" + (dst.code === dstCode ? " selected" : "");
+        btn.textContent = dst.short;
+        btn.title = dst.label;
+        btn.onclick = () => {
+          state.profile.remaps[srcStr] = dst.code;
+          markDirty();
+          renderButtonsEditor();
+        };
+        stdGrid.appendChild(btn);
+      });
+      $("#btnResetSingleBtn").onclick = () => {
+        state.profile.remaps[srcStr] = spec.code;
+        markDirty();
+        renderButtonsEditor();
+      };
+    }
+
+    // Active custom remaps summary pills
+    const tagsHost = $("#activeRemapsTags");
+    tagsHost.innerHTML = "";
+    let changes = 0;
+    state.catalog.standard_buttons.forEach((b) => {
+      const dst = state.profile.remaps[String(b.code)] ?? b.code;
+      if (dst !== b.code) {
+        changes++;
+        const pill = document.createElement("span");
+        pill.className = "remap-pill";
+        pill.textContent = `${b.short} → ${btnSpecByCode(dst)?.short || "?"}`;
+        tagsHost.appendChild(pill);
+      }
+    });
+    if (!changes) {
+      tagsHost.innerHTML = `<span class="muted">Todos los botones frontales están en 1:1 original</span>`;
+    }
+  }
+
+  function moveMacroStep(code, idx, delta) {
+    const steps = state.profile.macros[String(code)].steps;
+    const nxt = idx + delta;
+    if (nxt < 0 || nxt >= steps.length) return;
+    [steps[idx], steps[nxt]] = [steps[nxt], steps[idx]];
+    markDirty();
+    renderButtonsEditor();
+  }
+
+  function openMacroModal(backCode, editIdx = -1) {
+    const keyStr = String(backCode);
+    const mac = state.profile.macros[keyStr] || { trigger_mode: 1, steps: [] };
+    if (editIdx < 0 && mac.steps.length >= 16) {
+      showToast("Máximo 16 pasos por macro", "err");
+      return;
+    }
+    state.editingMacroStepIdx = editIdx;
+    const existing = editIdx >= 0 ? mac.steps[editIdx] : { buttons: [0xa0], hold_ms: 50, wait_ms: 50 };
+    const chosen = new Set(existing.buttons);
+
+    $("#macroModalTitle").textContent = editIdx >= 0 ? `Editar paso ${editIdx + 1}` : "Nuevo paso de macro";
+    $("#macroHoldInput").value = Math.max(10, existing.hold_ms);
+    $("#macroWaitInput").value = Math.max(10, existing.wait_ms);
+
+    const grid = $("#macroStepBtnsGrid");
+    grid.innerHTML = "";
+    state.catalog.standard_buttons.forEach((b) => {
+      const btn = document.createElement("button");
+      btn.className = "pad-key-btn" + (chosen.has(b.code) ? " selected" : "");
+      btn.textContent = b.short;
+      btn.onclick = () => {
+        if (chosen.has(b.code)) chosen.delete(b.code);
+        else chosen.add(b.code);
+        btn.classList.toggle("selected", chosen.has(b.code));
+      };
+      grid.appendChild(btn);
+    });
+
+    $("#btnSaveMacroStep").onclick = () => {
+      if (!chosen.size) {
+        showToast("Selecciona al menos un botón", "err");
+        return;
+      }
+      const step = {
+        buttons: Array.from(chosen),
+        hold_ms: Math.max(10, parseInt($("#macroHoldInput").value || "50", 10)),
+        wait_ms: Math.max(10, parseInt($("#macroWaitInput").value || "50", 10)),
+      };
+      if (!state.profile.macros[keyStr]) state.profile.macros[keyStr] = { trigger_mode: 1, steps: [] };
+      if (state.editingMacroStepIdx >= 0) state.profile.macros[keyStr].steps[state.editingMacroStepIdx] = step;
+      else state.profile.macros[keyStr].steps.push(step);
+      state.profile.remaps[keyStr] = backCode;
+      $("#macroModal").classList.add("hidden");
+      markDirty();
+      renderButtonsEditor();
+    };
+    $("#macroModal").classList.remove("hidden");
+  }
+
+  // ---- Sticks & Triggers ----
+  const STICK_SLIDERS_DEF = [
+    ["inner_deadzone", "Zona muerta int.", 0, 50, "%"],
+    ["outer_limit", "Límite exterior", 50, 100, "%"],
+    ["p1_x", "P1 Entrada", 5, 90, "%"],
+    ["p1_y", "P1 Salida", 0, 100, "%"],
+    ["p2_x", "P2 Entrada", 10, 95, "%"],
+    ["p2_y", "P2 Salida", 5, 100, "%"],
+  ];
+
+  function buildStickSlidersOnce() {
+    [
+      ["left_stick", "#lsSliders"],
+      ["right_stick", "#rsSliders"],
+    ].forEach(([key, sel]) => {
+      const host = $(sel);
+      host.innerHTML = "";
+      STICK_SLIDERS_DEF.forEach(([fld, lbl, lo, hi, sfx]) => {
+        const row = document.createElement("div");
+        row.className = "slider-row";
+        row.innerHTML = `<span>${lbl}</span><input type="range" min="${lo}" max="${hi}" data-st="${key}" data-fld="${fld}"><span class="val-pill" id="${key}_${fld}_val">10${sfx}</span>`;
+        const inp = row.querySelector("input");
+        inp.addEventListener("input", () => {
+          const val = parseInt(inp.value, 10);
+          const cfg = state.profile[key];
+          cfg[fld] = val;
+          enforceStickConstraints(cfg, fld);
+          syncStickControls(key);
+          markDirty();
+        });
+        host.appendChild(row);
+      });
+    });
+
+    // Attach interactive canvas curve drag for P1 and P2
+    [
+      ["left_stick", "#lsCurveCanvas"],
+      ["right_stick", "#rsCurveCanvas"],
+    ].forEach(([sKey, cSel]) => {
+      const cv = $(cSel);
+      const handleCoord = (ev) => {
+        const r = cv.getBoundingClientRect();
+        const pad = 16;
+        const size = cv.width - pad * 2;
+        const px = clamp(Math.round(((ev.clientX - r.left - pad) / size) * 100), 5, 95);
+        const py = clamp(Math.round(((cv.height - pad - (ev.clientY - r.top)) / size) * 100), 0, 100);
+        return { px, py };
+      };
+      cv.addEventListener("mousedown", (ev) => {
+        const cfg = state.profile?.[sKey];
+        if (!cfg) return;
+        const { px, py } = handleCoord(ev);
+        const d1 = Math.hypot(px - cfg.p1_x, py - cfg.p1_y);
+        const d2 = Math.hypot(px - cfg.p2_x, py - cfg.p2_y);
+        state.draggingCurve = { sKey, pt: d1 <= d2 ? 1 : 2 };
+      });
+      window.addEventListener("mousemove", (ev) => {
+        if (!state.draggingCurve || state.draggingCurve.sKey !== sKey) return;
+        const cfg = state.profile[sKey];
+        const { px, py } = handleCoord(ev);
+        if (state.draggingCurve.pt === 1) {
+          cfg.p1_x = clamp(px, 5, Math.min(90, cfg.p2_x));
+          cfg.p1_y = clamp(py, 0, 100);
+        } else {
+          cfg.p2_x = clamp(px, Math.max(10, cfg.p1_x), 95);
+          cfg.p2_y = clamp(py, 5, 100);
+        }
+        syncStickControls(sKey);
+        markDirty();
+      });
+      window.addEventListener("mouseup", () => {
+        if (state.draggingCurve && state.draggingCurve.sKey === sKey) state.draggingCurve = null;
+      });
+    });
+  }
+
+  function enforceStickConstraints(cfg, changedFld) {
+    const minOut = Math.max(cfg.inner_deadzone + 10, 50);
+    if (cfg.outer_limit < minOut) cfg.outer_limit = minOut;
+    if (changedFld === "p1_x" && cfg.p1_x > cfg.p2_x) cfg.p2_x = clamp(cfg.p1_x, 10, 95);
+    if (changedFld === "p2_x" && cfg.p2_x < cfg.p1_x) cfg.p1_x = clamp(cfg.p2_x, 5, 90);
+  }
+
+  function syncStickControls(key) {
+    const cfg = state.profile[key];
+    STICK_SLIDERS_DEF.forEach(([fld, , , , sfx]) => {
+      const inp = document.querySelector(`input[data-st="${key}"][data-fld="${fld}"]`);
+      if (inp) inp.value = cfg[fld];
+      const lbl = $(`#${key}_${fld}_val`);
+      if (lbl) lbl.textContent = cfg[fld] + sfx;
+    });
+    if (key === "left_stick") {
+      $("#lsInvX").checked = !!cfg.invert_x;
+      $("#lsInvY").checked = !!cfg.invert_y;
+    } else {
+      $("#rsInvX").checked = !!cfg.invert_x;
+      $("#rsInvY").checked = !!cfg.invert_y;
+    }
+    drawStickCurveCanvas(key);
+    drawStickRingCanvas(key, state.latestSample);
+    refreshAllRangeFills();
+  }
+
+  function drawStickRingCanvas(key, sample) {
+    const cfg = state.profile?.[key];
+    if (!cfg) return;
+    const cv = $(key === "left_stick" ? "#lsRingCanvas" : "#rsRingCanvas");
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    const cx = W / 2, cy = H / 2, rFull = W * 0.42;
+    ctx.clearRect(0, 0, W, H);
+
+    // Outer travel boundary
+    ctx.beginPath();
+    ctx.arc(cx, cy, rFull, 0, Math.PI * 2);
+    ctx.fillStyle = "#111927";
+    ctx.fill();
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Active outer limit ring
+    const rOut = (clamp(cfg.outer_limit, 50, 100) / 100) * rFull;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rOut, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(37, 99, 235, 0.22)";
+    ctx.fill();
+    ctx.strokeStyle = "#3b82f6";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Inner deadzone circle
+    const rDz = (clamp(cfg.inner_deadzone, 0, 50) / 100) * rFull;
+    if (rDz > 1) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, rDz, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(239, 68, 68, 0.24)";
+      ctx.fill();
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    // Crosshair
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.18)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - rFull, cy); ctx.lineTo(cx + rFull, cy);
+    ctx.moveTo(cx, cy - rFull); ctx.lineTo(cx, cy + rFull);
+    ctx.stroke();
+
+    // Live hardware telemetry vector dot inside ring!
+    const ax = sample ? (key === "left_stick" ? sample.lx : sample.rx) : 128;
+    const ay = sample ? (key === "left_stick" ? sample.ly : sample.ry) : 128;
+    const dx = ((ax - 128) / 128) * rFull;
+    const dy = ((ay - 128) / 128) * rFull;
+    ctx.strokeStyle = "#00d4ff";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + dx, cy + dy); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx + dx, cy + dy, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#00d4ff"; ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+
+  function drawStickCurveCanvas(key) {
+    const cfg = state.profile?.[key];
+    if (!cfg) return;
+    const cv = $(key === "left_stick" ? "#lsCurveCanvas" : "#rsCurveCanvas");
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height, pad = 16, size = W - pad * 2;
+    ctx.clearRect(0, 0, W, H);
+
+    ctx.fillStyle = "#0d1420";
+    ctx.fillRect(pad, pad, size, size);
+    ctx.strokeStyle = "#29364a";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(pad, pad, size, size);
+
+    for (const s of [25, 50, 75]) {
+      const o = pad + (s / 100) * size;
+      ctx.beginPath(); ctx.moveTo(o, pad); ctx.lineTo(o, pad + size); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(pad, o); ctx.lineTo(pad + size, o); ctx.stroke();
+    }
+    // 1:1 diagonal guide
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "#475569";
+    ctx.beginPath(); ctx.moveTo(pad, pad + size); ctx.lineTo(pad + size, pad); ctx.stroke();
+    ctx.setLineDash([]);
+
+    const pts = [
+      [0, 0],
+      [cfg.p1_x, cfg.p1_y],
+      [Math.max(cfg.p1_x, cfg.p2_x), cfg.p2_y],
+      [100, 100],
+    ].map(([px, py]) => [pad + (px / 100) * size, pad + size - (py / 100) * size]);
+
+    // Gradient under curve
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    pts.slice(1).forEach(([x, y]) => ctx.lineTo(x, y));
+    ctx.lineTo(pad + size, pad + size);
+    ctx.lineTo(pad, pad + size);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(0, 212, 255, 0.14)";
+    ctx.fill();
+
+    // Curve line
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    pts.slice(1).forEach(([x, y]) => ctx.lineTo(x, y));
+    ctx.strokeStyle = "#00d4ff";
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // Control handles P1 & P2
+    pts.slice(1, 3).forEach(([x, y]) => {
+      ctx.beginPath();
+      ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#2563eb";
+      ctx.fill();
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    });
+  }
+
+  function buildTriggerFieldsOnce() {
+    [
+      ["left_trigger", "#ltFields"],
+      ["right_trigger", "#rtFields"],
+    ].forEach(([key, sel]) => {
+      const host = $(sel);
+      host.innerHTML = "";
+      [
+        ["min_deadzone", "Min %", 0, 80],
+        ["max_limit", "Max %", 20, 100],
+        ["p1_x", "P1X", 0, 100],
+        ["p1_y", "P1Y", 0, 100],
+        ["p2_x", "P2X", 0, 100],
+        ["p2_y", "P2Y", 0, 100],
+      ].forEach(([fld, lbl, lo, hi]) => {
+        const cell = document.createElement("div");
+        cell.className = "trig-cell";
+        cell.innerHTML = `<label>${lbl}</label><input type="number" class="num-input" min="${lo}" max="${hi}" data-tr="${key}" data-fld="${fld}" />`;
+        const inp = cell.querySelector("input");
+        inp.addEventListener("change", () => {
+          state.profile[key][fld] = clamp(parseInt(inp.value || "0", 10), lo, hi);
+          inp.value = state.profile[key][fld];
+          markDirty();
+        });
+        host.appendChild(cell);
+      });
+    });
+  }
+
+  function syncTriggerControls() {
+    ["left_trigger", "right_trigger"].forEach((key) => {
+      const cfg = state.profile[key];
+      Object.entries(cfg).forEach(([fld, val]) => {
+        const inp = document.querySelector(`input[data-tr="${key}"][data-fld="${fld}"]`);
+        if (inp) inp.value = val;
+      });
+    });
+  }
+
+  // ---- Color Wheel & RGB Studio ----
+  function rgbToHsv(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    let h = 0;
+    if (d > 1e-5) {
+      if (mx === r) h = ((g - b) / d) % 6;
+      else if (mx === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+      if (h < 0) h += 1;
+    }
+    const s = mx === 0 ? 0 : d / mx;
+    return [h, s, mx];
+  }
+
+  let _wheelBaseImgData = null;
+
+  function drawColorWheelOnce() {
+    const cv = $("#colorWheelCanvas");
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height;
+    const cx = W / 2, cy = H / 2, rMax = W * 0.46;
+    const imgData = ctx.createImageData(W, H);
+    const data = imgData.data;
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const dx = x - cx, dy = y - cy;
+        const dist = Math.hypot(dx, dy);
+        const idx = (y * W + x) * 4;
+        if (dist <= rMax) {
+          let ang = Math.atan2(dy, dx) / (2 * Math.PI);
+          if (ang < 0) ang += 1;
+          const sat = clamp(dist / rMax, 0, 1);
+          const [r, g, b] = globalThis.hsvToRgb(ang, sat, 1.0);
+          const aa = dist > rMax - 1.5 ? clamp((rMax - dist) / 1.5, 0, 1) : 1;
+          data[idx] = r; data[idx + 1] = g; data[idx + 2] = b; data[idx + 3] = Math.round(aa * 255);
+        }
+      }
+    }
+    _wheelBaseImgData = imgData;
+    ctx.putImageData(imgData, 0, 0);
+
+    const pickFromEvent = (ev) => {
+      const rect = cv.getBoundingClientRect();
+      const dx = ev.clientX - rect.left - cx;
+      const dy = ev.clientY - rect.top - cy;
+      let ang = Math.atan2(dy, dx) / (2 * Math.PI);
+      if (ang < 0) ang += 1;
+      const sat = clamp(Math.hypot(dx, dy) / rMax, 0, 1);
+      const [r, g, b] = globalThis.hsvToRgb(ang, sat, 1.0);
+      const rgb = state.profile.rgb;
+      rgb.r = r; rgb.g = g; rgb.b = b;
+      if (rgb.mode >= 2) rgb.mode = 0;
+      onRgbEdited();
+    };
+
+    cv.addEventListener("mousedown", (ev) => { state.draggingWheel = true; pickFromEvent(ev); });
+    window.addEventListener("mousemove", (ev) => { if (state.draggingWheel) pickFromEvent(ev); });
+    window.addEventListener("mouseup", () => { state.draggingWheel = false; });
+  }
+
+  function drawColorWheelReticle(r, g, b) {
+    if (!_wheelBaseImgData) return;
+    const cv = $("#colorWheelCanvas");
+    const ctx = cv.getContext("2d");
+    const cx = cv.width / 2, cy = cv.height / 2, rMax = cv.width * 0.46;
+    ctx.putImageData(_wheelBaseImgData, 0, 0);
+    const [h, s] = rgbToHsv(r, g, b);
+    const px = cx + Math.cos(h * 2 * Math.PI) * (s * rMax);
+    const py = cy + Math.sin(h * 2 * Math.PI) * (s * rMax);
+    ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2);
+    ctx.fillStyle = `rgb(${r},${g},${b})`; ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(px, py, 8.5, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(0,0,0,0.55)"; ctx.lineWidth = 1; ctx.stroke();
+  }
+
+  function buildRgbSwatches() {
+    const host = $("#rgbPresetSwatches");
+    host.innerHTML = "";
+    (state.catalog?.rgb_presets || []).forEach((p) => {
+      const btn = document.createElement("button");
+      btn.className = "swatch-dot";
+      btn.title = p.name;
+      btn.style.background = `rgb(${p.r}, ${p.g}, ${p.b})`;
+      btn.onclick = () => {
+        const rgb = state.profile.rgb;
+        rgb.r = p.r; rgb.g = p.g; rgb.b = p.b;
+        if (rgb.mode >= 2) rgb.mode = 0;
+        onRgbEdited();
+      };
+      host.appendChild(btn);
+    });
+  }
+
+  function syncRgbControls() {
+    const rgb = state.profile.rgb;
+    $("#rgbEnabledChk").checked = !!rgb.enabled;
+    $$("#rgbModesGrid .mode-tile").forEach((t) =>
+      t.classList.toggle("active", Number(t.dataset.rmode) === rgb.mode)
+    );
+    $("#rgbBrightRange").value = rgb.brightness;
+    $("#rgbBrightVal").textContent = `${rgb.brightness}%`;
+    $("#rgbSpeedRange").value = rgb.speed;
+    $("#rgbSpeedVal").textContent = `${rgb.speed}%`;
+    const hx =
+      "#" +
+      [rgb.r, rgb.g, rgb.b].map((c) => clamp(c, 0, 255).toString(16).padStart(2, "0")).join("").toUpperCase();
+    $("#rgbHexText").textContent = hx;
+    $("#rgbNumsText").textContent = `R ${rgb.r} · G ${rgb.g} · B ${rgb.b}`;
+    $("#rgbSwatchLg").style.background = hx;
+    drawColorWheelReticle(rgb.r, rgb.g, rgb.b);
+    refreshAllRangeFills();
+  }
+
+  function onRgbEdited() {
+    syncRgbControls();
+    markDirty();
+    if ($("#rgbLiveRamChk").checked && state.connected) {
+      clearTimeout(state.rgbLiveDebounce);
+      state.rgbLiveDebounce = setTimeout(() => {
+        apiPost("/api/preview_rgb", state.profile.rgb).catch(() => {});
+      }, 105);
+    }
+  }
+
+  // ---- Extras (Rumble, Turbo, IMU) ----
+  function buildTurboControlsOnce() {
+    const host = $("#turboList");
+    host.innerHTML = "";
+    const modes = state.catalog?.turbo_modes || [];
+    (state.catalog?.turbo_buttons || []).forEach((code) => {
+      const spec = btnSpecByCode(code);
+      const row = document.createElement("div");
+      row.className = "turbo-row";
+      row.innerHTML = `
+        <span class="turbo-key">${spec?.short || code}</span>
+        <select class="select-input" data-tb="${code}" data-fld="mode"></select>
+        <input type="number" class="num-input" min="1" max="30" data-tb="${code}" data-fld="rate_hz" title="Hz" />`;
+      const sel = row.querySelector("select");
+      modes.forEach((m) => {
+        const o = document.createElement("option");
+        o.value = m.id; o.textContent = m.label;
+        sel.appendChild(o);
+      });
+      const rate = row.querySelector("input");
+      sel.onchange = () => {
+        state.profile.turbos[String(code)].mode = Number(sel.value);
+        markDirty();
+      };
+      rate.onchange = () => {
+        state.profile.turbos[String(code)].rate_hz = clamp(parseInt(rate.value || "12", 10), 1, 50);
+        markDirty();
+      };
+      host.appendChild(row);
+    });
+  }
+
+  function buildImuBarsOnce() {
+    const host = $("#imuBarsList");
+    host.innerHTML = "";
+    ["AX", "AY", "AZ", "GX", "GY", "GZ"].forEach((lbl, idx) => {
+      const row = document.createElement("div");
+      row.className = "imu-bar-row";
+      row.innerHTML = `<span>${lbl}</span><div class="imu-track"><div class="imu-fill" id="imuFill_${idx}" style="left:50%;width:0%"></div></div><span id="imuNum_${idx}">0</span>`;
+      host.appendChild(row);
+    });
+  }
+
+  function renderImuVisuals(imu) {
+    if (!imu || imu.length < 6) return;
+    if (!state.imuEma) {
+      state.imuEma = imu.slice(0, 6);
+      state.imuShown = imu.slice(0, 6).map((v) => Math.round(v));
+    }
+    for (let i = 0; i < 6; i++) {
+      const raw = imu[i];
+      const ema = state.imuEma[i] * 0.72 + raw * 0.28;
+      state.imuEma[i] = ema;
+      const stepThr = i < 3 ? 42 : 6;
+      if (Math.abs(ema - state.imuShown[i]) >= stepThr) {
+        state.imuShown[i] = Math.round(ema);
+      }
+      const shown = state.imuShown[i];
+      // D10 calibrated scales: Accel +-4096/g, Gyro +-2000 LSB (gate resting gyro bias noise)
+      const scale = i < 3 ? 4096 : 2000;
+      const barVal = i >= 3 && Math.abs(ema) <= 20 ? 0 : ema;
+      const norm = clamp(barVal / scale, -1, 1);
+      const fill = $(`#imuFill_${i}`);
+      const num = $(`#imuNum_${i}`);
+      if (norm >= 0) {
+        fill.style.left = "50%";
+        fill.style.width = (norm * 50).toFixed(1) + "%";
+        fill.style.background = i < 3 ? "#00d4ff" : "#60a5fa";
+      } else {
+        fill.style.left = (50 + norm * 50).toFixed(1) + "%";
+        fill.style.width = (-norm * 50).toFixed(1) + "%";
+        fill.style.background = i < 3 ? "#f59e0b" : "#a78bfa";
+      }
+      num.textContent = (shown >= 0 ? "+" : "") + shown;
+    }
+
+    // Horizon tilt bubble canvas calibrated to +-4096 (~1g)
+    const cv = $("#imuHorizonCanvas");
+    const ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2, R = W * 0.42;
+    ctx.clearRect(0, 0, W, H);
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.fillStyle = "#0a0f18"; ctx.fill();
+    ctx.strokeStyle = "#334155"; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, R * 0.35, 0, Math.PI * 2);
+    ctx.strokeStyle = "#1e293b"; ctx.stroke();
+    const ax = state.imuEma ? state.imuEma[0] : imu[0];
+    const ay = state.imuEma ? state.imuEma[1] : imu[1];
+    const tiltX = clamp(-ax / 4096, -1, 1) * (R * 0.78);
+    const tiltY = clamp(-ay / 4096, -1, 1) * (R * 0.78);
+    ctx.beginPath(); ctx.arc(cx + tiltX, cy + tiltY, 8, 0, Math.PI * 2);
+    ctx.fillStyle = "#00d4ff"; ctx.fill();
+  }
+
+  function syncExtrasControls() {
+    $("#vibLeftRange").value = state.profile.rumble.left;
+    $("#vibLeftVal").textContent = `${state.profile.rumble.left}%`;
+    $("#vibRightRange").value = state.profile.rumble.right;
+    $("#vibRightVal").textContent = `${state.profile.rumble.right}%`;
+    (state.catalog?.turbo_buttons || []).forEach((code) => {
+      const t = state.profile.turbos[String(code)] || { mode: 2, rate_hz: 12 };
+      const sel = document.querySelector(`select[data-tb="${code}"]`);
+      const rate = document.querySelector(`input[data-tb="${code}"]`);
+      if (sel) sel.value = String(t.mode);
+      if (rate) rate.value = String(t.rate_hz);
+    });
+  }
+
+  function renderAllSummaries() {
+    if (!state.profile) return;
+    const s1 = getBackSummary(1);
+    const s2 = getBackSummary(2);
+    [svgHome, svgBtn, svgRgb].forEach((w) => w && w.setBackCallouts(`M1 ${s1}`, `M2 ${s2}`));
+
+    $("#qcBackSummary").textContent = `M1 ${s1} · M2 ${s2}`;
+    let remCount = 0;
+    Object.entries(state.profile.remaps || {}).forEach(([k, v]) => {
+      const c = Number(k);
+      if (c > 2 && c !== v) remCount++;
+    });
+    $("#qcRemapCount").textContent = remCount ? `${remCount} botones reasignados` : "Mapeo estándar activo";
+
+    const rgb = state.profile.rgb;
+    const modeName = (state.catalog?.rgb_modes || []).find((m) => m.id === rgb.mode)?.label.split(" ")[0] || "RGB";
+    $("#qcRgbSummary").textContent = rgb.enabled ? `${modeName} · ${rgb.brightness}%` : "Apagado";
+    $("#qcRgbSub").textContent = `Velocidad: ${rgb.speed}%`;
+    $("#qcRgbDot").style.background = rgb.enabled
+      ? (rgb.mode === 2 ? "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" : `rgb(${rgb.r},${rgb.g},${rgb.b})`)
+      : "#334155";
+
+    const ls = state.profile.left_stick, rs = state.profile.right_stick;
+    $("#qcStickSummary").textContent = `LS ZM ${ls.inner_deadzone}% · RS ZM ${rs.inner_deadzone}%`;
+    $("#qcTrigSummary").textContent = `LT ${state.profile.left_trigger.min_deadzone}–${state.profile.left_trigger.max_limit}% · RT ${state.profile.right_trigger.min_deadzone}–${state.profile.right_trigger.max_limit}%`;
+    $("#qcRumbleSummary").textContent = `Izq. ${state.profile.rumble.left}% · Der. ${state.profile.rumble.right}%`;
+  }
+
+  function loadSnapshotToUI(snap, reloadProfile = true) {
+    if (snap.catalog) {
+      const firstInit = !state.catalog;
+      state.catalog = snap.catalog;
+      if (firstInit) {
+        buildStickSlidersOnce();
+        buildTriggerFieldsOnce();
+        buildRgbSwatches();
+        buildTurboControlsOnce();
+        buildImuBarsOnce();
+      }
+    }
+    if (reloadProfile && snap.profile) {
+      state.profile = snap.profile;
+      state.dirty_ram = !!snap.dirty_ram;
+      state.dirty_flash = !!snap.dirty_flash;
+      renderButtonsEditor();
+      syncStickControls("left_stick");
+      syncStickControls("right_stick");
+      syncTriggerControls();
+      syncRgbControls();
+      syncExtrasControls();
+      renderAllSummaries();
+    }
+    updateConnectionUI(snap);
+    updateSyncStatusUI();
+  }
+
+  // ---- Animation & 60 FPS Telemetry Loop ----
+  function renderLiveTelemetry(s) {
+    [svgHome, svgBtn, svgRgb].forEach((w) => w && w.applyTelemetry(s));
+    $("#liveLsVal").textContent = `${s.lx}, ${s.ly}`;
+    $("#liveRsVal").textContent = `${s.rx}, ${s.ry}`;
+    $("#liveLtVal").textContent = s.lt;
+    $("#liveRtVal").textContent = s.rt;
+    $("#liveLtBar").style.width = ((s.lt / 255) * 100).toFixed(1) + "%";
+    $("#liveRtBar").style.width = ((s.rt / 255) * 100).toFixed(1) + "%";
+    $("#ltLiveReadout").textContent = `${s.lt} / 255`;
+    $("#rtLiveReadout").textContent = `${s.rt} / 255`;
+    $("#ltTabFill").style.width = ((s.lt / 255) * 100).toFixed(1) + "%";
+    $("#rtTabFill").style.width = ((s.rt / 255) * 100).toFixed(1) + "%";
+
+    const pressed = [];
+    if (s.b4 & 0x10) pressed.push("A");
+    if (s.b4 & 0x20) pressed.push("B");
+    if (s.b4 & 0x40) pressed.push("X");
+    if (s.b4 & 0x80) pressed.push("Y");
+    if (s.b5 & 0x01) pressed.push("LB");
+    if (s.b5 & 0x02) pressed.push("RB");
+    if (s.b5 & 0x04) pressed.push("LT");
+    if (s.b5 & 0x08) pressed.push("RT");
+    if (s.b5 & 0x10) pressed.push("L3");
+    if (s.b5 & 0x20) pressed.push("R3");
+    if (s.b5 & 0x40) pressed.push("↑");
+    if (s.b5 & 0x80) pressed.push("↓");
+    if (s.b6 & 0x01) pressed.push("←");
+    if (s.b6 & 0x02) pressed.push("→");
+    $("#liveBtnsSummary").textContent = pressed.length ? pressed.join(" + ") : "En reposo";
+
+    if ($("#tab-sticks").classList.contains("active")) {
+      drawStickRingCanvas("left_stick", s);
+      drawStickRingCanvas("right_stick", s);
+    }
+    if ($("#tab-extras").classList.contains("active")) {
+      renderImuVisuals(s.imu);
+    }
+  }
+
+  function startAnimationAndTelemetry() {
+    let pollInFlight = false;
+
+    function tickAnim(now) {
+      const dt = Math.min(0.1, (now - state.lastFrameTime) / 1000);
+      state.lastFrameTime = now;
+
+      if (state.profile?.rgb) {
+        const rgb = state.profile.rgb;
+        if (rgb.enabled && rgb.mode >= 1) {
+          const cycleSec = window.rgbCycleSeconds ? window.rgbCycleSeconds(rgb.mode, rgb.speed) : 12.0;
+          if (cycleSec > 0) {
+            state.rgbPhase = (state.rgbPhase + ((2 * Math.PI * dt) / cycleSec)) % (2 * Math.PI);
+          }
+        }
+        [svgHome, svgBtn, svgRgb].forEach((w) => w && w.applyRgbFrame(rgb, state.rgbPhase));
+      }
+
+      const rumbling = now < state.rumbleUntil;
+      [svgHome, svgBtn, svgRgb].forEach((w) => w && w.setRumbleVisual(rumbling, now / 1000));
+      requestAnimationFrame(tickAnim);
+    }
+    requestAnimationFrame(tickAnim);
+
+    // 60Hz HTTP/1.1 Keep-Alive telemetry + hot-plug sync poll
+    setInterval(async () => {
+      if (pollInFlight) return;
+      pollInFlight = true;
+      try {
+        const t = await apiGet(`/api/telemetry?after=${state.telemSeq}`);
+        if (t.event_seq !== state.event_seq || t.connected !== state.connected || t.mode !== state.mode) {
+          const snap = await apiGet("/api/state");
+          const reload = snap.last_event === "reconnected";
+          loadSnapshotToUI(snap, reload);
+          if (snap.last_event === "reconnected_keep_edits") {
+            showToast("D-Input reconectado automáticamente (tus cambios se conservaron)", "ok");
+          } else if (snap.last_event === "reconnected") {
+            showToast("Mando conectado y perfil cargado", "ok");
+          }
+        }
+        if (t.battery_pct != null) {
+          $("#battPct").textContent = `${t.battery_pct}%`;
+          $("#battBar").style.width = `${t.battery_pct}%`;
+        }
+        if (t.sample) {
+          state.telemSeq = t.seq;
+          state.latestSample = t.sample;
+          renderLiveTelemetry(t.sample);
+        }
+      } catch (_e) {
+        // Transient shutdown/reload ignored cleanly
+      } finally {
+        pollInFlight = false;
+      }
+    }, 16);
+  }
+
+  // ---- Wire DOM Listeners ----
+  function wireEvents() {
+    $$(".nav-item").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+    $$("[data-jump]").forEach((el) =>
+      el.addEventListener("click", () => switchTab(el.getAttribute("data-jump")))
+    );
+
+    $$("#homeSidePills .pill, #btnSidePills .pill").forEach((p) =>
+      p.addEventListener("click", () => syncPreviewSides(p.dataset.side))
+    );
+    $("#chkShowDock").addEventListener("change", (e) => syncDockToggle(e.target.checked));
+    $("#rgbShowDockChk").addEventListener("change", (e) => syncDockToggle(e.target.checked));
+
+    // Back button mode pills
+    $$("#backModeSeg .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        const code = state.selectedCtrl === "M1" ? 1 : 2;
+        const k = String(code);
+        const mode = b.dataset.mode;
+        if (mode === "off") {
+          state.profile.remaps[k] = code;
+          state.profile.macros[k] = { trigger_mode: 1, steps: [] };
+        } else if (mode === "remap") {
+          if ((state.profile.remaps[k] ?? code) === code) state.profile.remaps[k] = 0xa0;
+          state.profile.macros[k] = { trigger_mode: 1, steps: [] };
+        } else if (mode === "chord") {
+          state.profile.remaps[k] = code;
+          const prev = state.profile.macros[k]?.steps?.[0]?.buttons || [0xa0, 0xa2];
+          state.profile.macros[k] = { trigger_mode: 0, steps: [{ buttons: prev.length > 1 ? prev : [0xa0, 0xa2], hold_ms: 30, wait_ms: 10 }] };
+        } else {
+          state.profile.remaps[k] = code;
+          if (!state.profile.macros[k]?.steps?.length) state.profile.macros[k] = { trigger_mode: 1, steps: [] };
+        }
+        markDirty();
+        renderButtonsEditor();
+      });
+    });
+
+    $("#btnAddMacroStep").onclick = () => openMacroModal(state.selectedCtrl === "M1" ? 1 : 2, -1);
+    $("#btnClearMacro").onclick = () => {
+      const k = state.selectedCtrl === "M1" ? "1" : "2";
+      state.profile.macros[k].steps = [];
+      markDirty();
+      renderButtonsEditor();
+    };
+    $("#btnResetAll1to1").onclick = () => {
+      (state.catalog?.standard_buttons || []).forEach((b) => (state.profile.remaps[String(b.code)] = b.code));
+      markDirty();
+      renderButtonsEditor();
+    };
+
+    // Stick presets & inversions
+    const ST_PRESETS = {
+      linear: [10, 100, 30, 30, 70, 70],
+      fps: [6, 100, 35, 20, 75, 58],
+      agile: [5, 100, 22, 34, 60, 78],
+    };
+    $$("[data-preset]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const vals = ST_PRESETS[btn.dataset.preset];
+        const cfg = state.profile[btn.dataset.target];
+        [cfg.inner_deadzone, cfg.outer_limit, cfg.p1_x, cfg.p1_y, cfg.p2_x, cfg.p2_y] = vals;
+        syncStickControls(btn.dataset.target);
+        markDirty();
+      })
+    );
+    $("#lsInvX").onchange = (e) => { state.profile.left_stick.invert_x = e.target.checked; markDirty(); };
+    $("#lsInvY").onchange = (e) => { state.profile.left_stick.invert_y = e.target.checked; markDirty(); };
+    $("#rsInvX").onchange = (e) => { state.profile.right_stick.invert_x = e.target.checked; markDirty(); };
+    $("#rsInvY").onchange = (e) => { state.profile.right_stick.invert_y = e.target.checked; markDirty(); };
+
+    // Trigger presets
+    $$("[data-tpreset]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const cfg = state.profile[btn.dataset.target];
+        const isHair = btn.dataset.tpreset === "hair";
+        cfg.min_deadzone = isHair ? 2 : 8;
+        cfg.max_limit = isHair ? 35 : 95;
+        cfg.p1_x = 30; cfg.p1_y = 30; cfg.p2_x = 70; cfg.p2_y = 70;
+        syncTriggerControls();
+        markDirty();
+      })
+    );
+
+    // RGB controls
+    $("#rgbEnabledChk").onchange = (e) => { state.profile.rgb.enabled = e.target.checked; onRgbEdited(); };
+    $$("#rgbModesGrid .mode-tile").forEach((t) =>
+      t.addEventListener("click", () => { state.profile.rgb.mode = Number(t.dataset.rmode); onRgbEdited(); })
+    );
+    $("#rgbBrightRange").oninput = (e) => { state.profile.rgb.brightness = Number(e.target.value); onRgbEdited(); };
+    $("#rgbSpeedRange").oninput = (e) => { state.profile.rgb.speed = Number(e.target.value); onRgbEdited(); };
+
+    // Rumble & Turbo
+    $("#vibLeftRange").oninput = (e) => {
+      state.profile.rumble.left = Number(e.target.value);
+      $("#vibLeftVal").textContent = `${state.profile.rumble.left}%`;
+      updateRangeFill(e.target);
+      markDirty();
+    };
+    $("#vibRightRange").oninput = (e) => {
+      state.profile.rumble.right = Number(e.target.value);
+      $("#vibRightVal").textContent = `${state.profile.rumble.right}%`;
+      updateRangeFill(e.target);
+      markDirty();
+    };
+    const triggerRumble = async () => {
+      state.rumbleUntil = performance.now() + 750;
+      try {
+        await apiPost("/api/test_rumble", state.profile.rumble);
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    };
+    $("#btnHomeTestRumble").onclick = triggerRumble;
+    $("#btnExtrasRumble").onclick = triggerRumble;
+    $("#btnTurboAllOff").onclick = () => {
+      Object.values(state.profile.turbos || {}).forEach((t) => (t.mode = 2));
+      syncExtrasControls();
+      markDirty();
+    };
+
+    // Main actions: Reconnect, Apply RAM, Save Flash, Export, Import, Factory Reset
+    const doReconnect = async () => {
+      try {
+        const snap = await apiPost("/api/reconnect");
+        loadSnapshotToUI(snap, !!snap.connected);
+        showToast(snap.connected ? "Mando leído correctamente" : "Modo actual: " + snap.mode, snap.connected ? "ok" : "info");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    };
+    $("#btnReconnect").onclick = doReconnect;
+    $("#btnBannerCheck").onclick = doReconnect;
+
+    $("#btnApplyRam").onclick = async () => {
+      setBusy(true, "Aplicando cambios en RAM...");
+      try {
+        const snap = await apiPost("/api/apply_ram", { profile: state.profile });
+        state.busy = false;
+        loadSnapshotToUI(snap, false);
+        state.dirty_ram = false; state.dirty_flash = true;
+        updateSyncStatusUI();
+        showToast("Ajustes aplicados en RAM (activos mientras siga encendido)", "ok");
+      } catch (err) {
+        state.busy = false;
+        updateSyncStatusUI();
+        showToast(err.message, "err");
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    $("#btnSaveFlash").onclick = async () => {
+      setBusy(true, "Aplicando y guardando en Flash del mando...");
+      try {
+        const snap = await apiPost("/api/save_flash", { profile: state.profile });
+        state.busy = false;
+        loadSnapshotToUI(snap, false);
+        state.dirty_ram = false; state.dirty_flash = false;
+        updateSyncStatusUI();
+        showToast("Guardado permanentemente en Flash (conservado incluso en X-Input)", "ok");
+      } catch (err) {
+        state.busy = false;
+        updateSyncStatusUI();
+        showToast(err.message, "err");
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    $("#btnExportJson").onclick = () => {
+      const blob = new Blob([JSON.stringify(state.profile, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "easysmx_d10_perfil.json";
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showToast("Perfil exportado a easysmx_d10_perfil.json", "ok");
+    };
+    $("#btnImportJson").onclick = () => $("#importFileInput").click();
+    $("#importFileInput").onchange = async (ev) => {
+      const f = ev.target.files?.[0];
+      if (!f) return;
+      try {
+        const parsed = JSON.parse(await f.text());
+        const res = await apiPost("/api/validate_import", parsed);
+        state.profile = res.profile;
+        state.dirty_ram = true; state.dirty_flash = true;
+        loadSnapshotToUI({ ...state, profile: res.profile }, true);
+        showToast("Perfil importado. Pulsa Aplicar o Guardar en Flash.", "ok");
+      } catch (err) {
+        showToast("JSON inválido: " + err.message, "err");
+      } finally {
+        ev.target.value = "";
+      }
+    };
+
+    // Modals
+    $("#btnCloseMacroModal").onclick = () => $("#macroModal").classList.add("hidden");
+    $("#btnCancelMacroModal").onclick = () => $("#macroModal").classList.add("hidden");
+    $("#btnFactoryReset").onclick = () => $("#factoryModal").classList.remove("hidden");
+    $("#btnCloseFactoryModal").onclick = () => $("#factoryModal").classList.add("hidden");
+    $("#btnCancelFactory").onclick = () => $("#factoryModal").classList.add("hidden");
+    $("#btnConfirmFactory").onclick = async () => {
+      $("#factoryModal").classList.add("hidden");
+      setBusy(true, "Restableciendo valores de fábrica...");
+      try {
+        const snap = await apiPost("/api/factory_reset");
+        state.busy = false;
+        loadSnapshotToUI(snap, true);
+        showToast("Valores de fábrica restaurados en Flash", "ok");
+      } catch (err) {
+        state.busy = false;
+        showToast(err.message, "err");
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    window.addEventListener("beforeunload", () => {
+      if (navigator.sendBeacon) navigator.sendBeacon("/api/bye", "{}");
+    });
+  }
+
+  // ---- Init ----
+  async function boot() {
+    const onSelectCtrl = (cid) => {
+      state.selectedCtrl = cid;
+      if (cid === "M1" || cid === "M2") syncPreviewSides("rear");
+      renderButtonsEditor();
+      if ($("#tab-home").classList.contains("active")) switchTab("buttons");
+    };
+    svgHome = new globalThis.D10SvgWidget($("#homeSvgHost"), { onSelect: onSelectCtrl });
+    svgBtn = new globalThis.D10SvgWidget($("#btnSvgHost"), { onSelect: onSelectCtrl });
+    svgRgb = new globalThis.D10SvgWidget($("#rgbSvgHost"), { onSelect: () => switchTab("rgb") });
+
+    wireEvents();
+    drawColorWheelOnce();
+
+    const snap = await apiGet("/api/state");
+    loadSnapshotToUI(snap, true);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("side")) syncPreviewSides(params.get("side"));
+    if (params.get("dock") === "1") syncDockToggle(true);
+    if (params.get("tab")) switchTab(params.get("tab"));
+    startAnimationAndTelemetry();
+  }
+
+  document.addEventListener("DOMContentLoaded", boot);
+})();
