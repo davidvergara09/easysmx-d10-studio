@@ -44,8 +44,20 @@ class StudioServerTests(unittest.TestCase):
             self.assertEqual(snap["mode"], "dinput")
             self.assertEqual(len(snap["catalog"]["standard_buttons"]), 16)
 
-            # 2. Preview RGB & modify sticks in profile, then Save to Flash
+            # 2. Preview RGB, M1 single remap, M2 macro, Turbo & modify sticks, then Save to Flash
             prof = snap["profile"]
+            self.assertIn("160", prof["remaps"])
+            self.assertIn("1", prof["macros"])
+            self.assertIn("160", prof["turbos"])
+            prof["remaps"]["1"] = 160  # M1 -> A (numeric Web UI code)
+            prof["macros"]["1"] = {"trigger_mode": 1, "steps": []}
+            prof["remaps"]["160"] = 161  # A -> B
+            prof["macros"]["2"] = {
+                "button_code": 2,
+                "trigger_mode": 0,
+                "steps": [{"buttons": [160, 162], "hold_ms": 30, "wait_ms": 10}],
+            }
+            prof["turbos"]["160"] = {"mode": 1, "rate_hz": 18}
             prof["rgb"] = {"enabled": True, "mode": 2, "brightness": 85, "speed": 25, "r": 0, "g": 115, "b": 255, "has_color": False}
             prof["left_stick"]["inner_deadzone"] = 12
             req_save = urllib.request.Request(
@@ -59,6 +71,21 @@ class StudioServerTests(unittest.TestCase):
             self.assertFalse(after["dirty_ram"])
             self.assertFalse(after["dirty_flash"])
             self.assertEqual(transports[-1].tx_packets[-1][2], CMD_SAVE_FLASH)
+            self.assertEqual(after["profile"]["remaps"]["1"], 160)
+            self.assertEqual(after["profile"]["macros"]["2"]["steps"][0]["buttons"], [160, 162])
+            self.assertEqual(after["profile"]["turbos"]["160"], {"mode": 1, "rate_hz": 18})
+
+            # 2b. Import accepts both named v1 JSON ("M1": "A") and numeric web_v1 JSON
+            req_imp = urllib.request.Request(
+                f"{base}/api/validate_import",
+                data=json.dumps({"remaps": {"M1": "X"}, "macros": {"M2": {"button": "M2", "trigger_mode": 2, "steps": [{"buttons": ["A", "B"], "hold_ms": 40, "wait_ms": 20}]}}}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req_imp, timeout=3) as resp:
+                imp = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(imp["profile"]["remaps"]["1"], 162)
+            self.assertEqual(imp["profile"]["macros"]["2"]["steps"][0]["buttons"], [160, 161])
 
             # 3. Telemetry poll works cleanly
             with urllib.request.urlopen(f"{base}/api/telemetry?after=-1", timeout=3) as resp:

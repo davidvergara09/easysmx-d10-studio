@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 import json
 import mimetypes
 import os
@@ -51,7 +52,37 @@ WEB_UI_DIR = (
 
 
 def _profile_to_dict(prof: ControllerProfile) -> Dict[str, Any]:
-    return json.loads(prof.to_json())
+    """Serialize ControllerProfile using numeric-code string keys/ints expected by Web UI."""
+    return {
+        "format": "easysmx_d10_web_v1",
+        "remaps": {str(int(k)): int(v) for k, v in prof.remaps.items()},
+        "macros": {
+            str(int(k)): {
+                "button_code": int(m.button_code),
+                "trigger_mode": int(m.trigger_mode),
+                "steps": [
+                    {
+                        "buttons": [int(c) for c in s.buttons],
+                        "hold_ms": int(s.hold_ms),
+                        "wait_ms": int(s.wait_ms),
+                    }
+                    for s in m.steps
+                ],
+            }
+            for k, m in prof.macros.items()
+        },
+        "rgb": asdict(prof.rgb),
+        "left_stick": asdict(prof.left_stick),
+        "right_stick": asdict(prof.right_stick),
+        "left_trigger": asdict(prof.left_trigger),
+        "right_trigger": asdict(prof.right_trigger),
+        "rumble": asdict(prof.rumble),
+        "turbos": {
+            str(int(k)): {"mode": int(t.mode), "rate_hz": int(t.rate_hz)}
+            for k, t in prof.turbos.items()
+        },
+        "stick_swap_mode": int(prof.stick_swap_mode),
+    }
 
 
 def _profile_from_dict(data: Dict[str, Any]) -> ControllerProfile:

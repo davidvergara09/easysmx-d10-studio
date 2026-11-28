@@ -325,6 +325,7 @@
         trigSel.appendChild(opt);
       });
       trigSel.onchange = () => {
+        if (!state.profile.macros[keyStr]) state.profile.macros[keyStr] = { trigger_mode: 1, steps: [] };
         state.profile.macros[keyStr].trigger_mode = Number(trigSel.value);
         markDirty();
       };
@@ -881,10 +882,12 @@
       });
       const rate = row.querySelector("input");
       sel.onchange = () => {
+        if (!state.profile.turbos[String(code)]) state.profile.turbos[String(code)] = { mode: 2, rate_hz: 12 };
         state.profile.turbos[String(code)].mode = Number(sel.value);
         markDirty();
       };
       rate.onchange = () => {
+        if (!state.profile.turbos[String(code)]) state.profile.turbos[String(code)] = { mode: 2, rate_hz: 12 };
         state.profile.turbos[String(code)].rate_hz = clamp(parseInt(rate.value || "12", 10), 1, 50);
         markDirty();
       };
@@ -1162,6 +1165,7 @@
     $("#btnAddMacroStep").onclick = () => openMacroModal(state.selectedCtrl === "M1" ? 1 : 2, -1);
     $("#btnClearMacro").onclick = () => {
       const k = state.selectedCtrl === "M1" ? "1" : "2";
+      if (!state.profile.macros[k]) state.profile.macros[k] = { trigger_mode: 1, steps: [] };
       state.profile.macros[k].steps = [];
       markDirty();
       renderButtonsEditor();

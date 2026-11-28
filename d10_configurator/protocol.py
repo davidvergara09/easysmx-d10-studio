@@ -145,6 +145,19 @@ def clamp_int(value: int, lo: int, hi: int) -> int:
     return max(lo, min(hi, int(value)))
 
 
+def _parse_btn_code(val: Any) -> int:
+    if isinstance(val, bool):
+        raise ValueError(f"Código de botón inválido: {val!r}")
+    if isinstance(val, int):
+        return val & 0xFF
+    if isinstance(val, str):
+        s = val.strip()
+        if s in BUTTON_BY_KEY:
+            return BUTTON_BY_KEY[s].code
+        return int(s, 0) & 0xFF
+    raise ValueError(f"Código de botón inválido: {val!r}")
+
+
 def btn_label(code: int) -> str:
     spec = BUTTON_BY_CODE.get(code)
     return spec.label if spec else f"Botón 0x{code:02X}"
@@ -224,10 +237,10 @@ class MacroStep:
     def from_dict(cls, data: Dict[str, Any]) -> "MacroStep":
         btns: List[int] = []
         for item in data.get("buttons", []):
-            if isinstance(item, str) and item in BUTTON_BY_KEY:
-                btns.append(BUTTON_BY_KEY[item].code)
-            elif isinstance(item, int):
-                btns.append(item & 0xFF)
+            try:
+                btns.append(_parse_btn_code(item))
+            except (TypeError, ValueError):
+                pass
         if not btns:
             btns = [0xA0]
         return cls(
@@ -258,12 +271,10 @@ class BackButtonMacro:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any], default_code: int = 0x01) -> "BackButtonMacro":
-        raw_btn = data.get("button", default_code)
-        if isinstance(raw_btn, str) and raw_btn in BUTTON_BY_KEY:
-            code = BUTTON_BY_KEY[raw_btn].code
-        elif isinstance(raw_btn, int):
-            code = raw_btn & 0xFF
-        else:
+        raw_btn = data.get("button_code", data.get("button", default_code))
+        try:
+            code = _parse_btn_code(raw_btn)
+        except (TypeError, ValueError):
             code = default_code
         return cls(
             button_code=code,
@@ -382,14 +393,26 @@ class ControllerProfile:
     def from_json(cls, text: str) -> "ControllerProfile":
         raw = json.loads(text)
         prof = cls()
-        for k_str, v_str in raw.get("remaps", {}).items():
-            k = BUTTON_BY_KEY[k_str].code if k_str in BUTTON_BY_KEY else int(k_str, 0)
-            v = BUTTON_BY_KEY[v_str].code if v_str in BUTTON_BY_KEY else int(v_str, 0)
-            prof.remaps[k] = v
-        for code in (0x01, 0x02):
-            key = BUTTON_BY_CODE[code].key
-            if key in raw.get("macros", {}):
-                prof.macros[code] = BackButtonMacro.from_dict(raw["macros"][key], code)
+        remaps_raw = raw.get("remaps", {})
+        if isinstance(remaps_raw, dict):
+            ordered_remaps = sorted(
+                remaps_raw.items(),
+                key=lambda kv: 0 if str(kv[0]).strip() in BUTTON_BY_KEY else 1,
+            )
+            for k_raw, v_raw in ordered_remaps:
+                k = _parse_btn_code(k_raw)
+                v = _parse_btn_code(v_raw)
+                prof.remaps[k] = v
+        macros_raw = raw.get("macros", {})
+        if isinstance(macros_raw, dict):
+            ordered_macros = sorted(
+                macros_raw.items(),
+                key=lambda kv: 0 if str(kv[0]).strip() in BUTTON_BY_KEY else 1,
+            )
+            for k_raw, m_raw in ordered_macros:
+                code = _parse_btn_code(k_raw)
+                if code in (0x01, 0x02) and isinstance(m_raw, dict):
+                    prof.macros[code] = BackButtonMacro.from_dict(m_raw, code)
         if "rgb" in raw:
             r = raw["rgb"]
             prof.rgb = RgbConfig(
@@ -442,14 +465,20 @@ class ControllerProfile:
                 left=clamp_int(rb.get("left", 100), 0, 100),
                 right=clamp_int(rb.get("right", 100), 0, 100),
             )
-        for k_str, t in raw.get("turbos", {}).items():
-            code = BUTTON_BY_KEY[k_str].code if k_str in BUTTON_BY_KEY else int(k_str, 0)
-            if code in prof.turbos:
-                prof.turbos[code] = TurboEntry(
-                    button_code=code,
-                    mode=clamp_int(t.get("mode", 2), 0, 2),
-                    rate_hz=clamp_int(t.get("rate_hz", 12), 1, 50),
-                )
+        turbos_raw = raw.get("turbos", {})
+        if isinstance(turbos_raw, dict):
+            ordered_turbos = sorted(
+                turbos_raw.items(),
+                key=lambda kv: 0 if str(kv[0]).strip() in BUTTON_BY_KEY else 1,
+            )
+            for k_raw, t in ordered_turbos:
+                code = _parse_btn_code(k_raw)
+                if code in prof.turbos and isinstance(t, dict):
+                    prof.turbos[code] = TurboEntry(
+                        button_code=code,
+                        mode=clamp_int(t.get("mode", 2), 0, 2),
+                        rate_hz=clamp_int(t.get("rate_hz", 12), 1, 50),
+                    )
         return prof
 
 
