@@ -862,11 +862,11 @@ class D10ConfiguratorApp:
         tab.columnconfigure(0, weight=1)
         tab.columnconfigure(1, weight=1)
 
-        self._m1_panel = BackButtonPanel(tab, 0x01, "Palanca Trasera M1 (Izq.)", self._on_back_panel_changed)
-        self._m1_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 5), pady=(0, 8))
+        self._m2_panel = BackButtonPanel(tab, 0x02, "Palanca Trasera M2 (Izq. al voltear)", self._on_back_panel_changed)
+        self._m2_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 5), pady=(0, 8))
 
-        self._m2_panel = BackButtonPanel(tab, 0x02, "Palanca Trasera M2 (Der.)", self._on_back_panel_changed)
-        self._m2_panel.grid(row=0, column=1, sticky="nsew", padx=(5, 0), pady=(0, 8))
+        self._m1_panel = BackButtonPanel(tab, 0x01, "Palanca Trasera M1 (Der. al voltear)", self._on_back_panel_changed)
+        self._m1_panel.grid(row=0, column=1, sticky="nsew", padx=(5, 0), pady=(0, 8))
 
         remap_card = tk.Frame(tab, bg=BG_CARD, highlightbackground=BORDER, highlightthickness=1, padx=14, pady=10)
         remap_card.grid(row=1, column=0, columnspan=2, sticky="nsew")
@@ -1084,7 +1084,7 @@ class D10ConfiguratorApp:
             self._trig_vars[side_key] = vdict
             r1 = tk.Frame(box, bg=BG_ELEVATED)
             r1.pack(fill=tk.X, pady=(4, 0))
-            for idx_col, (txt, vn, lo, hi) in enumerate((("Min%", "min", 0, 75), ("Max%", "max", 20, 100), ("P1X", "p1x", 0, 100), ("P1Y", "p1y", 0, 100), ("P2X", "p2x", 0, 100), ("P2Y", "p2y", 0, 100))):
+            for idx_col, (txt, vn, lo, hi) in enumerate((("Min%", "min", 0, 80), ("Max%", "max", 20, 100), ("P1X", "p1x", 0, 100), ("P1Y", "p1y", 0, 100), ("P2X", "p2x", 0, 100), ("P2Y", "p2y", 0, 100))):
                 cell = tk.Frame(r1, bg=BG_ELEVATED)
                 cell.grid(row=0, column=idx_col, sticky="ew", padx=2)
                 r1.columnconfigure(idx_col, weight=1)
@@ -1149,7 +1149,7 @@ class D10ConfiguratorApp:
             cb.grid(row=row_idx, column=1, padx=(0, 8), pady=2, sticky="ew")
             cb.bind("<<ComboboxSelected>>", lambda _e: self._mark_dirty())
             tk.Label(t_grid, text="Hz:", bg=BG_CARD, fg=TEXT_MUTED, font=("Segoe UI", 8)).grid(row=row_idx, column=2, padx=(0, 4))
-            sp = tk.Spinbox(t_grid, from_=1, to=30, textvariable=r_var, width=4, bg=BG_INPUT, fg=TEXT_PRIMARY, buttonbackground=BG_ELEVATED, relief=tk.FLAT, command=self._mark_dirty)
+            sp = tk.Spinbox(t_grid, from_=1, to=50, textvariable=r_var, width=4, bg=BG_INPUT, fg=TEXT_PRIMARY, buttonbackground=BG_ELEVATED, relief=tk.FLAT, command=self._mark_dirty)
             sp.grid(row=row_idx, column=3, pady=2)
             self._turbo_vars[code] = (m_var, r_var)
         t_grid.columnconfigure(1, weight=1)
@@ -1433,41 +1433,55 @@ class D10ConfiguratorApp:
 
         prof.rgb = self._read_rgb_from_widgets()
 
+        def _var_int(var: tk.Variable, default: int) -> int:
+            try:
+                return int(var.get())
+            except Exception:
+                return default
+
         for key in ("left_stick", "right_stick"):
             w = self._stick_widgets[key]
+            inner_dz = clamp_int(_var_int(w["inner"], 10), 0, 50)
+            outer_lim = clamp_int(_var_int(w["outer"], 100), max(inner_dz + 10, 50), 100)
+            p1x = clamp_int(_var_int(w["p1x"], 30), 5, 90)
+            p2x = clamp_int(_var_int(w["p2x"], 70), max(10, p1x), 95)
             setattr(
                 prof,
                 key,
                 StickConfig(
-                    inner_deadzone=clamp_int(w["inner"].get(), 0, 50),
-                    outer_limit=clamp_int(w["outer"].get(), 50, 100),
+                    inner_deadzone=inner_dz,
+                    outer_limit=outer_lim,
                     invert_x=bool(w["inv_x"].get()),
                     invert_y=bool(w["inv_y"].get()),
-                    p1_x=clamp_int(w["p1x"].get(), 0, 100),
-                    p1_y=clamp_int(w["p1y"].get(), 0, 100),
-                    p2_x=clamp_int(w["p2x"].get(), 0, 100),
-                    p2_y=clamp_int(w["p2y"].get(), 0, 100),
+                    p1_x=p1x,
+                    p1_y=clamp_int(_var_int(w["p1y"], 30), 0, 100),
+                    p2_x=p2x,
+                    p2_y=clamp_int(_var_int(w["p2y"], 70), 5, 100),
                 ),
             )
 
         for key in ("left_trigger", "right_trigger"):
             v = self._trig_vars[key]
+            min_dz = clamp_int(_var_int(v["min"], 8), 0, 80)
+            max_lim = clamp_int(_var_int(v["max"], 95), max(min_dz + 5, 20), 100)
+            p1x = clamp_int(_var_int(v["p1x"], 30), 0, 100)
+            p2x = clamp_int(_var_int(v["p2x"], 70), p1x, 100)
             setattr(
                 prof,
                 key,
                 TriggerConfig(
-                    min_deadzone=clamp_int(v["min"].get(), 0, 80),
-                    max_limit=clamp_int(v["max"].get(), 20, 100),
-                    p1_x=clamp_int(v["p1x"].get(), 0, 100),
-                    p1_y=clamp_int(v["p1y"].get(), 0, 100),
-                    p2_x=clamp_int(v["p2x"].get(), 0, 100),
-                    p2_y=clamp_int(v["p2y"].get(), 0, 100),
+                    min_deadzone=min_dz,
+                    max_limit=max_lim,
+                    p1_x=p1x,
+                    p1_y=clamp_int(_var_int(v["p1y"], 30), 0, 100),
+                    p2_x=p2x,
+                    p2_y=clamp_int(_var_int(v["p2y"], 70), 0, 100),
                 ),
             )
 
         prof.rumble = RumbleConfig(
-            left=clamp_int(self._vib_left_var.get(), 0, 100),
-            right=clamp_int(self._vib_right_var.get(), 0, 100),
+            left=clamp_int(_var_int(self._vib_left_var, 100), 0, 100),
+            right=clamp_int(_var_int(self._vib_right_var, 100), 0, 100),
         )
 
         for code, (m_var, r_var) in self._turbo_vars.items():
@@ -1476,7 +1490,7 @@ class D10ConfiguratorApp:
             prof.turbos[code] = TurboEntry(
                 button_code=code,
                 mode=t_mode,
-                rate_hz=clamp_int(r_var.get(), 1, 50),
+                rate_hz=clamp_int(_var_int(r_var, 12), 1, 50),
             )
         return prof
 

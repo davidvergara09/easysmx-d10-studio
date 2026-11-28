@@ -24,6 +24,7 @@
     busy: false,
     draggingCurve: null, // { stickKey, pointIdx }
     draggingWheel: false,
+    backModeOverride: {},
   };
 
   const PREVIEW_TO_STD_KEY = {
@@ -40,6 +41,13 @@
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  function safeInt(val, fallback) {
+    if (typeof val === "number") return Number.isFinite(val) ? Math.trunc(val) : fallback;
+    const s = String(val ?? "").trim();
+    if (!s) return fallback;
+    const n = Number(s);
+    return Number.isFinite(n) ? Math.trunc(n) : fallback;
+  }
 
   function updateRangeFill(inp) {
     if (!inp) return;
@@ -209,14 +217,17 @@
   }
 
   function getBackMode(code) {
-    const mac = state.profile.macros?.[String(code)];
+    const k = String(code);
+    const mac = state.profile.macros?.[k];
     if (mac && mac.steps && mac.steps.length > 0) {
-      if (mac.steps.length === 1 && mac.steps[0].buttons.length > 1 && mac.steps[0].hold_ms <= 50) {
+      const ov = state.backModeOverride[k];
+      if (mac.steps.length === 1 && mac.steps[0].hold_ms <= 50 && (mac.steps[0].buttons.length > 1 || ov === "chord")) {
         return "chord";
       }
       return "macro";
     }
-    const dst = state.profile.remaps?.[String(code)] ?? code;
+    if (state.backModeOverride[k]) return state.backModeOverride[k];
+    const dst = state.profile.remaps?.[k] ?? code;
     return dst !== code ? "remap" : "off";
   }
 
@@ -227,12 +238,12 @@
 
     [svgHome, svgBtn].forEach((w) => w && w.setSelected(cid));
 
-    // Quick button pills under diagram
+    // Quick button pills under diagram (M2 left, M1 right matches flipped rear view)
     const quickHost = $("#quickButtonSelector");
     quickHost.innerHTML = "";
     [
-      { id: "M1", lbl: "M1 (Tras. Izq)" },
-      { id: "M2", lbl: "M2 (Tras. Der)" },
+      { id: "M2", lbl: "M2 (Tras. Izq)" },
+      { id: "M1", lbl: "M1 (Tras. Der)" },
       ...state.catalog.standard_buttons.map((b) => ({ id: b.key, lbl: b.short, code: b.code })),
     ].forEach((item) => {
       const chip = document.createElement("button");
@@ -261,7 +272,7 @@
       const keyStr = String(code);
       $("#editCtrlBadge").textContent = cid;
       $("#editCtrlTitle").textContent =
-        cid === "M1" ? "Palanca Trasera M1 (Izquierda)" : "Palanca Trasera M2 (Derecha)";
+        cid === "M1" ? "Palanca Trasera M1 (Derecha al voltear)" : "Palanca Trasera M2 (Izquierda al voltear)";
 
       const mode = getBackMode(code);
       $$("#backModeSeg .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
@@ -279,6 +290,7 @@
         btn.textContent = b.short;
         btn.title = b.label;
         btn.onclick = () => {
+          delete state.backModeOverride[keyStr];
           state.profile.remaps[keyStr] = b.code;
           state.profile.macros[keyStr] = { trigger_mode: 1, steps: [] };
           markDirty();
@@ -298,6 +310,7 @@
         btn.className = "pad-key-btn" + (on ? " selected" : "");
         btn.textContent = b.short;
         btn.onclick = () => {
+          state.backModeOverride[keyStr] = "chord";
           if (chordSet.has(b.code)) chordSet.delete(b.code);
           else chordSet.add(b.code);
           const list = Array.from(chordSet);
@@ -454,9 +467,10 @@
       }
       const step = {
         buttons: Array.from(chosen),
-        hold_ms: Math.max(10, parseInt($("#macroHoldInput").value || "50", 10)),
-        wait_ms: Math.max(10, parseInt($("#macroWaitInput").value || "50", 10)),
+        hold_ms: clamp(safeInt($("#macroHoldInput").value, 50), 10, 65000),
+        wait_ms: clamp(safeInt($("#macroWaitInput").value, 50), 10, 65000),
       };
+      delete state.backModeOverride[keyStr];
       if (!state.profile.macros[keyStr]) state.profile.macros[keyStr] = { trigger_mode: 1, steps: [] };
       if (state.editingMacroStepIdx >= 0) state.profile.macros[keyStr].steps[state.editingMacroStepIdx] = step;
       else state.profile.macros[keyStr].steps.push(step);
@@ -491,7 +505,7 @@
         row.innerHTML = `<span>${lbl}</span><input type="range" min="${lo}" max="${hi}" data-st="${key}" data-fld="${fld}"><span class="val-pill" id="${key}_${fld}_val">10${sfx}</span>`;
         const inp = row.querySelector("input");
         inp.addEventListener("input", () => {
-          const val = parseInt(inp.value, 10);
+          const val = clamp(safeInt(inp.value, lo), lo, hi);
           const cfg = state.profile[key];
           cfg[fld] = val;
           enforceStickConstraints(cfg, fld);
@@ -510,10 +524,14 @@
       const cv = $(cSel);
       const handleCoord = (ev) => {
         const r = cv.getBoundingClientRect();
+        const sx = r.width > 0 ? cv.width / r.width : 1;
+        const sy = r.height > 0 ? cv.height / r.height : 1;
+        const cx = (ev.clientX - r.left) * sx;
+        const cy = (ev.clientY - r.top) * sy;
         const pad = 16;
         const size = cv.width - pad * 2;
-        const px = clamp(Math.round(((ev.clientX - r.left - pad) / size) * 100), 5, 95);
-        const py = clamp(Math.round(((cv.height - pad - (ev.clientY - r.top)) / size) * 100), 0, 100);
+        const px = clamp(Math.round(((cx - pad) / size) * 100), 5, 95);
+        const py = clamp(Math.round(((cv.height - pad - cy) / size) * 100), 0, 100);
         return { px, py };
       };
       cv.addEventListener("mousedown", (ev) => {
@@ -714,13 +732,22 @@
         cell.innerHTML = `<label>${lbl}</label><input type="number" class="num-input" min="${lo}" max="${hi}" data-tr="${key}" data-fld="${fld}" />`;
         const inp = cell.querySelector("input");
         inp.addEventListener("change", () => {
-          state.profile[key][fld] = clamp(parseInt(inp.value || "0", 10), lo, hi);
-          inp.value = state.profile[key][fld];
+          const cfg = state.profile[key];
+          cfg[fld] = clamp(safeInt(inp.value, cfg[fld] ?? lo), lo, hi);
+          enforceTriggerConstraints(cfg, fld);
+          syncTriggerControls();
           markDirty();
         });
         host.appendChild(cell);
       });
     });
+  }
+
+  function enforceTriggerConstraints(cfg, changedFld) {
+    const minMax = Math.max(cfg.min_deadzone + 5, 20);
+    if (cfg.max_limit < minMax) cfg.max_limit = clamp(minMax, 20, 100);
+    if (changedFld === "p1_x" && cfg.p1_x > cfg.p2_x) cfg.p2_x = clamp(cfg.p1_x, 0, 100);
+    if (changedFld === "p2_x" && cfg.p2_x < cfg.p1_x) cfg.p1_x = clamp(cfg.p2_x, 0, 100);
   }
 
   function syncTriggerControls() {
@@ -779,8 +806,10 @@
 
     const pickFromEvent = (ev) => {
       const rect = cv.getBoundingClientRect();
-      const dx = ev.clientX - rect.left - cx;
-      const dy = ev.clientY - rect.top - cy;
+      const sx = rect.width > 0 ? cv.width / rect.width : 1;
+      const sy = rect.height > 0 ? cv.height / rect.height : 1;
+      const dx = (ev.clientX - rect.left) * sx - cx;
+      const dy = (ev.clientY - rect.top) * sy - cy;
       let ang = Math.atan2(dy, dx) / (2 * Math.PI);
       if (ang < 0) ang += 1;
       const sat = clamp(Math.hypot(dx, dy) / rMax, 0, 1);
@@ -873,7 +902,7 @@
       row.innerHTML = `
         <span class="turbo-key">${spec?.short || code}</span>
         <select class="select-input" data-tb="${code}" data-fld="mode"></select>
-        <input type="number" class="num-input" min="1" max="30" data-tb="${code}" data-fld="rate_hz" title="Hz" />`;
+        <input type="number" class="num-input" min="1" max="50" data-tb="${code}" data-fld="rate_hz" title="Hz" />`;
       const sel = row.querySelector("select");
       modes.forEach((m) => {
         const o = document.createElement("option");
@@ -888,7 +917,9 @@
       };
       rate.onchange = () => {
         if (!state.profile.turbos[String(code)]) state.profile.turbos[String(code)] = { mode: 2, rate_hz: 12 };
-        state.profile.turbos[String(code)].rate_hz = clamp(parseInt(rate.value || "12", 10), 1, 50);
+        const val = clamp(safeInt(rate.value, state.profile.turbos[String(code)].rate_hz || 12), 1, 50);
+        rate.value = String(val);
+        state.profile.turbos[String(code)].rate_hz = val;
         markDirty();
       };
       host.appendChild(row);
@@ -1012,6 +1043,7 @@
       }
     }
     if (reloadProfile && snap.profile) {
+      state.backModeOverride = {};
       state.profile = snap.profile;
       state.dirty_ram = !!snap.dirty_ram;
       state.dirty_flash = !!snap.dirty_flash;
@@ -1144,16 +1176,20 @@
         const k = String(code);
         const mode = b.dataset.mode;
         if (mode === "off") {
+          delete state.backModeOverride[k];
           state.profile.remaps[k] = code;
           state.profile.macros[k] = { trigger_mode: 1, steps: [] };
         } else if (mode === "remap") {
+          delete state.backModeOverride[k];
           if ((state.profile.remaps[k] ?? code) === code) state.profile.remaps[k] = 0xa0;
           state.profile.macros[k] = { trigger_mode: 1, steps: [] };
         } else if (mode === "chord") {
+          state.backModeOverride[k] = "chord";
           state.profile.remaps[k] = code;
           const prev = state.profile.macros[k]?.steps?.[0]?.buttons || [0xa0, 0xa2];
           state.profile.macros[k] = { trigger_mode: 0, steps: [{ buttons: prev.length > 1 ? prev : [0xa0, 0xa2], hold_ms: 30, wait_ms: 10 }] };
         } else {
+          state.backModeOverride[k] = "macro";
           state.profile.remaps[k] = code;
           if (!state.profile.macros[k]?.steps?.length) state.profile.macros[k] = { trigger_mode: 1, steps: [] };
         }
@@ -1165,6 +1201,7 @@
     $("#btnAddMacroStep").onclick = () => openMacroModal(state.selectedCtrl === "M1" ? 1 : 2, -1);
     $("#btnClearMacro").onclick = () => {
       const k = state.selectedCtrl === "M1" ? "1" : "2";
+      state.backModeOverride[k] = "macro";
       if (!state.profile.macros[k]) state.profile.macros[k] = { trigger_mode: 1, steps: [] };
       state.profile.macros[k].steps = [];
       markDirty();
@@ -1264,8 +1301,7 @@
       try {
         const snap = await apiPost("/api/apply_ram", { profile: state.profile });
         state.busy = false;
-        loadSnapshotToUI(snap, false);
-        state.dirty_ram = false; state.dirty_flash = true;
+        loadSnapshotToUI(snap, true);
         updateSyncStatusUI();
         showToast("Ajustes aplicados en RAM (activos mientras siga encendido)", "ok");
       } catch (err) {
@@ -1282,8 +1318,7 @@
       try {
         const snap = await apiPost("/api/save_flash", { profile: state.profile });
         state.busy = false;
-        loadSnapshotToUI(snap, false);
-        state.dirty_ram = false; state.dirty_flash = false;
+        loadSnapshotToUI(snap, true);
         updateSyncStatusUI();
         showToast("Guardado permanentemente en Flash (conservado incluso en X-Input)", "ok");
       } catch (err) {
@@ -1313,6 +1348,7 @@
         const res = await apiPost("/api/validate_import", parsed);
         state.profile = res.profile;
         state.dirty_ram = true; state.dirty_flash = true;
+        await apiPost("/api/draft", { profile: res.profile }).catch(() => {});
         loadSnapshotToUI({ ...state, profile: res.profile }, true);
         showToast("Perfil importado. Pulsa Aplicar o Guardar en Flash.", "ok");
       } catch (err) {

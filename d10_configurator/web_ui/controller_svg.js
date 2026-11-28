@@ -256,11 +256,13 @@
       <path d="M 118,86 L 128,48 Q 152,41 182,48 L 190,82 Z" fill="#273244" stroke="#5b6d88" stroke-width="1.5"/>
       <rect x="134" y="53" width="0" height="5" rx="2.5" fill="#00d4ff" data-trig="LT"/>
       <text x="155" y="42" text-anchor="middle" fill="#8a9bb2" font-size="10" font-weight="700">LT</text>
+      <circle cx="155" cy="64" r="18" class="press-ring" data-press="LT"/>
     </g>
     <g class="ctrl-hit" data-ctrl="RT">
       <path d="M 442,86 L 432,48 Q 408,41 378,48 L 370,82 Z" fill="#273244" stroke="#5b6d88" stroke-width="1.5"/>
       <rect x="426" y="53" width="0" height="5" rx="2.5" fill="#00d4ff" data-trig="RT"/>
       <text x="405" y="42" text-anchor="middle" fill="#8a9bb2" font-size="10" font-weight="700">RT</text>
+      <circle cx="405" cy="64" r="18" class="press-ring" data-press="RT"/>
     </g>
 
     <!-- Bumpers LB / RB -->
@@ -393,27 +395,33 @@
     <circle cx="-100" cy="-100" r="20" class="sel-ring hidden" data-role="selRingFront"/>
   </g>
 
-  <!-- REAR VIEW -->
+  <!-- REAR VIEW (horizontally mirrored: flipping controller places M2/RT on left, M1/LT on right) -->
   <g data-view="rear" class="hidden" filter="url(#${id}_shadow)">
     <!-- Rear Triggers + Trigger Lock Housings -->
-    <g class="ctrl-hit" data-ctrl="LT">
-      <path d="M 118,86 L 128,48 Q 152,41 182,48 L 190,82 Z" fill="#2c384b" stroke="#64748b" stroke-width="1.5"/>
-    </g>
     <g class="ctrl-hit" data-ctrl="RT">
+      <path d="M 118,86 L 128,48 Q 152,41 182,48 L 190,82 Z" fill="#2c384b" stroke="#64748b" stroke-width="1.5"/>
+      <rect x="134" y="53" width="0" height="5" rx="2.5" fill="#00d4ff" data-trig="RT-rear"/>
+      <text x="155" y="42" text-anchor="middle" fill="#8a9bb2" font-size="10" font-weight="700">RT</text>
+      <circle cx="155" cy="64" r="18" class="press-ring" data-press="RT"/>
+    </g>
+    <g class="ctrl-hit" data-ctrl="LT">
       <path d="M 442,86 L 432,48 Q 408,41 378,48 L 370,82 Z" fill="#2c384b" stroke="#64748b" stroke-width="1.5"/>
+      <rect x="426" y="53" width="0" height="5" rx="2.5" fill="#00d4ff" data-trig="LT-rear"/>
+      <text x="405" y="42" text-anchor="middle" fill="#8a9bb2" font-size="10" font-weight="700">LT</text>
+      <circle cx="405" cy="64" r="18" class="press-ring" data-press="LT"/>
     </g>
 
     <path d="M 280,74 C 334,74 378,76 418,90 C 450,101 472,130 486,184 C 498,232 508,278 494,314 C 483,339 456,342 436,324 C 412,302 388,266 346,257 C 322,252 300,252 280,252 C 260,252 238,252 214,257 C 172,266 148,302 124,324 C 104,342 77,339 66,314 C 52,278 62,232 74,184 C 88,130 110,101 142,90 C 182,76 226,74 280,74 Z"
       fill="#151d2a" stroke="#586a85" stroke-width="2"/>
 
-    <!-- Trigger Locks Left & Right -->
+    <!-- Trigger Locks (Mirrored: RT on Left, LT on Right) -->
     <rect x="138" y="96" width="38" height="22" rx="6" fill="#0d131d" stroke="#475569" stroke-width="1.2"/>
     <rect x="143" y="101" width="16" height="12" rx="4" fill="#00d4ff" opacity="0.8"/>
-    <text x="157" y="131" text-anchor="middle" fill="#64748b" font-size="8.5" font-weight="700">LOCK LT</text>
+    <text x="157" y="131" text-anchor="middle" fill="#64748b" font-size="8.5" font-weight="700">LOCK RT</text>
 
     <rect x="384" y="96" width="38" height="22" rx="6" fill="#0d131d" stroke="#475569" stroke-width="1.2"/>
     <rect x="401" y="101" width="16" height="12" rx="4" fill="#00d4ff" opacity="0.8"/>
-    <text x="403" y="131" text-anchor="middle" fill="#64748b" font-size="8.5" font-weight="700">LOCK RT</text>
+    <text x="403" y="131" text-anchor="middle" fill="#64748b" font-size="8.5" font-weight="700">LOCK LT</text>
 
     <!-- Center X/D Switch + Dock Pogo Contacts -->
     <rect x="248" y="130" width="64" height="58" rx="9" fill="#101723" stroke="#3e4f68" stroke-width="1.2"/>
@@ -424,32 +432,32 @@
       <circle cx="262" cy="230" r="3"/><circle cx="271" cy="230" r="3"/><circle cx="280" cy="230" r="3"/><circle cx="289" cy="230" r="3"/><circle cx="298" cy="230" r="3"/>
     </g>
 
-    <!-- Subtle wrap RGB edge glow along outer grip flanks -->
-    <path d="M 88,186 C 78,214 73,238 72,262" fill="none" data-rgb="left-bloom" stroke="#00d4ff" stroke-width="7" stroke-linecap="round" opacity="0.5" filter="url(#${id}_rgbBloom)"/>
-    <path d="M 472,186 C 482,214 487,238 488,262" fill="none" data-rgb="right-bloom" stroke="#00d4ff" stroke-width="7" stroke-linecap="round" opacity="0.5" filter="url(#${id}_rgbBloom)"/>
-    <path d="M 88,186 C 78,214 73,238 72,262" fill="none" data-rgb="left-core" stroke="#00d4ff" stroke-width="2.5" stroke-linecap="round"/>
-    <path d="M 472,186 C 482,214 487,238 488,262" fill="none" data-rgb="right-core" stroke="#00d4ff" stroke-width="2.5" stroke-linecap="round"/>
+    <!-- Subtle wrap RGB edge glow along outer grip flanks (Right grip LEDs appear on left when flipped) -->
+    <path d="M 88,186 C 78,214 73,238 72,262" fill="none" data-rgb="right-bloom" stroke="#00d4ff" stroke-width="7" stroke-linecap="round" opacity="0.5" filter="url(#${id}_rgbBloom)"/>
+    <path d="M 472,186 C 482,214 487,238 488,262" fill="none" data-rgb="left-bloom" stroke="#00d4ff" stroke-width="7" stroke-linecap="round" opacity="0.5" filter="url(#${id}_rgbBloom)"/>
+    <path d="M 88,186 C 78,214 73,238 72,262" fill="none" data-rgb="right-core" stroke="#00d4ff" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M 472,186 C 482,214 487,238 488,262" fill="none" data-rgb="left-core" stroke="#00d4ff" stroke-width="2.5" stroke-linecap="round"/>
 
-    <!-- Prominent Ergonomic M1 & M2 Back Paddles + Live Callouts -->
-    <g class="ctrl-hit" data-ctrl="M1">
-      <path d="M 164,174 L 210,166 L 214,218 L 168,226 Z" fill="#233046" stroke="#00d4ff" stroke-width="2"/>
-      <text x="190" y="201" text-anchor="middle" fill="#fff" font-size="13" font-weight="800">M1</text>
-      <circle cx="190" cy="196" r="24" class="press-ring" data-press="M1"/>
-    </g>
+    <!-- Prominent Ergonomic M2 (Left) & M1 (Right) Back Paddles + Live Callouts -->
     <g class="ctrl-hit" data-ctrl="M2">
+      <path d="M 164,174 L 210,166 L 214,218 L 168,226 Z" fill="#233046" stroke="#00d4ff" stroke-width="2"/>
+      <text x="190" y="201" text-anchor="middle" fill="#fff" font-size="13" font-weight="800">M2</text>
+      <circle cx="190" cy="196" r="24" class="press-ring" data-press="M2"/>
+    </g>
+    <g class="ctrl-hit" data-ctrl="M1">
       <path d="M 396,174 L 350,166 L 346,218 L 392,226 Z" fill="#233046" stroke="#00d4ff" stroke-width="2"/>
-      <text x="370" y="201" text-anchor="middle" fill="#fff" font-size="13" font-weight="800">M2</text>
-      <circle cx="370" cy="196" r="24" class="press-ring" data-press="M2"/>
+      <text x="370" y="201" text-anchor="middle" fill="#fff" font-size="13" font-weight="800">M1</text>
+      <circle cx="370" cy="196" r="24" class="press-ring" data-press="M1"/>
     </g>
 
     <!-- Callout Leader Badges -->
     <line x1="140" y1="198" x2="166" y2="198" stroke="#00d4ff" stroke-width="1.5"/>
     <rect x="34" y="182" width="106" height="32" rx="8" fill="#0d1524" stroke="#00d4ff" stroke-width="1.4"/>
-    <text x="87" y="202" text-anchor="middle" fill="#00d4ff" font-size="11.5" font-weight="700" data-callout="M1">M1 → A</text>
+    <text x="87" y="202" text-anchor="middle" fill="#00d4ff" font-size="11.5" font-weight="700" data-callout="M2">M2 → Y</text>
 
     <line x1="394" y1="198" x2="420" y2="198" stroke="#00d4ff" stroke-width="1.5"/>
     <rect x="420" y="182" width="106" height="32" rx="8" fill="#0d1524" stroke="#00d4ff" stroke-width="1.4"/>
-    <text x="473" y="202" text-anchor="middle" fill="#00d4ff" font-size="11.5" font-weight="700" data-callout="M2">M2 → Y</text>
+    <text x="473" y="202" text-anchor="middle" fill="#00d4ff" font-size="11.5" font-weight="700" data-callout="M1">M1 → A</text>
 
     <circle cx="-100" cy="-100" r="28" class="sel-ring hidden" data-role="selRingRear"/>
   </g>
@@ -570,6 +578,10 @@
         this.svg.querySelector('[data-stick="RS"]').setAttribute("transform", "translate(0,0)");
         this.svg.querySelector('[data-trig="LT"]').setAttribute("width", "0");
         this.svg.querySelector('[data-trig="RT"]').setAttribute("width", "0");
+        const ltR = this.svg.querySelector('[data-trig="LT-rear"]');
+        const rtR = this.svg.querySelector('[data-trig="RT-rear"]');
+        if (ltR) ltR.setAttribute("width", "0");
+        if (rtR) rtR.setAttribute("width", "0");
         return;
       }
       const ldx = ((s.lx - 128) / 128) * 14;
@@ -585,6 +597,13 @@
       const rtBar = this.svg.querySelector('[data-trig="RT"]');
       rtBar.setAttribute("x", (426 - rtW).toFixed(1));
       rtBar.setAttribute("width", rtW.toFixed(1));
+      const rtRear = this.svg.querySelector('[data-trig="RT-rear"]');
+      if (rtRear) rtRear.setAttribute("width", rtW.toFixed(1));
+      const ltRear = this.svg.querySelector('[data-trig="LT-rear"]');
+      if (ltRear) {
+        ltRear.setAttribute("x", (426 - ltW).toFixed(1));
+        ltRear.setAttribute("width", ltW.toFixed(1));
+      }
 
       const map = {
         A: (s.b4 & 0x10) !== 0,
@@ -595,6 +614,8 @@
         Start: (s.b4 & 0x08) !== 0,
         LB: (s.b5 & 0x01) !== 0,
         RB: (s.b5 & 0x02) !== 0,
+        LT: (s.b5 & 0x04) !== 0 || s.lt > 25,
+        RT: (s.b5 & 0x08) !== 0 || s.rt > 25,
         LS: (s.b5 & 0x10) !== 0,
         RS: (s.b5 & 0x20) !== 0,
         D_UP: (s.b5 & 0x40) !== 0,

@@ -235,6 +235,14 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual((restored.rgb.r, restored.rgb.g, restored.rgb.b), (255, 10, 20))
         self.assertTrue(restored.left_stick.invert_y)
 
+        # Cross-field bounds on sticks & triggers match encoder constraints
+        constrained = ControllerProfile.from_json(
+            '{"left_stick":{"inner_deadzone":45,"outer_limit":50},'
+            '"left_trigger":{"min_deadzone":60,"max_limit":40}}'
+        )
+        self.assertEqual(constrained.left_stick.outer_limit, 55)
+        self.assertEqual(constrained.left_trigger.max_limit, 65)
+
     def test_telemetry_decoder_and_mock_client(self) -> None:
         # Real hardware packet captured from MI_02 (bytes 15..26 = <6h IMU)
         raw_t = bytes.fromhex(
@@ -294,6 +302,42 @@ class ProtocolTests(unittest.TestCase):
             [(255, 0, 0), (255, 128, 0), (255, 255, 0), (128, 255, 0), (0, 255, 0), (0, 255, 128), (0, 255, 255)],
         )
         self.assertEqual(wf_leds[:7], wf_leds[7:])
+
+    def test_rear_view_mirror_and_m1_m2_orientation(self) -> None:
+        from d10_configurator.artwork import REAR_CONTROLS
+        from d10_configurator.protocol import BUTTON_BY_KEY, CMD_SET_TURBO, encode_turbo
+
+        # Codes remain 0x01=M1, 0x02=M2, while rear visual layout places M2/RT on left and M1/LT on right
+        self.assertEqual(BUTTON_BY_KEY["M1"].code, 0x01)
+        self.assertEqual(BUTTON_BY_KEY["M2"].code, 0x02)
+        self.assertLess(REAR_CONTROLS["M2"][0], REAR_CONTROLS["M1"][0])
+        self.assertLess(REAR_CONTROLS["RT"][0], REAR_CONTROLS["LT"][0])
+        self.assertLess(REAR_CONTROLS["RB"][0], REAR_CONTROLS["LB"][0])
+
+        svg_src = (pathlib.Path(__file__).resolve().parents[1] / "d10_configurator" / "web_ui" / "controller_svg.js").read_text(encoding="utf-8")
+        rear_start = svg_src.index('data-view="rear"')
+        rear_src = svg_src[rear_start:svg_src.index("</svg>", rear_start)]
+        self.assertLess(rear_src.index("LOCK RT"), rear_src.index("LOCK LT"))
+        self.assertLess(rear_src.index('data-ctrl="M2"'), rear_src.index('data-ctrl="M1"'))
+        self.assertIn('data-trig="RT-rear"', rear_src)
+        self.assertIn('data-trig="LT-rear"', rear_src)
+        self.assertIn("LT: (s.b5 & 0x04) !== 0", svg_src)
+        self.assertIn("RT: (s.b5 & 0x08) !== 0", svg_src)
+
+        # Turbo rate up to 50 Hz matches firmware limits
+        cmd, args = encode_turbo(0xA0, 1, 50)
+        self.assertEqual(cmd, CMD_SET_TURBO)
+        self.assertEqual(args, [0xA0, 1, 50])
+
+    def test_decode_turbo_50hz_roundtrip(self) -> None:
+        from d10_configurator.protocol import decode_all_cfg
+
+        # cmd 119 arg=3 section layout: [turbo_len, (code, mode, rate_hz)...]
+        turbo_sec = bytes([0xA0, 1, 50, 0xA1, 2, 12])
+        prof = decode_all_cfg(bytes([len(turbo_sec)]) + turbo_sec)
+        self.assertEqual(prof.turbos[0xA0].rate_hz, 50)
+        self.assertEqual(prof.turbos[0xA0].mode, 1)
+        self.assertEqual(prof.turbos[0xA1].mode, 2)
 
 
 if __name__ == "__main__":

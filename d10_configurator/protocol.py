@@ -101,8 +101,8 @@ BUTTON_SPECS: Tuple[ButtonSpec, ...] = (
     ButtonSpec(0xD4, "DPAD_DOWN", "Cruceta Abajo", "↓", "dpad"),
     ButtonSpec(0xD1, "DPAD_LEFT", "Cruceta Izquierda", "←", "dpad"),
     ButtonSpec(0xD2, "DPAD_RIGHT", "Cruceta Derecha", "→", "dpad"),
-    ButtonSpec(0x01, "M1", "M1 (Trasero Izq.)", "M1", "back", is_back=True),
-    ButtonSpec(0x02, "M2", "M2 (Trasero Der.)", "M2", "back", is_back=True),
+    ButtonSpec(0x01, "M1", "M1 (Trasero Der. al voltear)", "M1", "back", is_back=True),
+    ButtonSpec(0x02, "M2", "M2 (Trasero Izq. al voltear)", "M2", "back", is_back=True),
 )
 
 BUTTON_BY_CODE: Dict[int, ButtonSpec] = {b.code: b for b in BUTTON_SPECS}
@@ -298,8 +298,8 @@ class StickConfig:
 
 @dataclass
 class TriggerConfig:
-    min_deadzone: int = 8     # 0..50
-    max_limit: int = 95       # 50..100
+    min_deadzone: int = 8     # 0..80
+    max_limit: int = 95       # 20..100 (min_deadzone+5..100)
     curve_type: int = 2
     p1_x: int = 30
     p1_y: int = 30
@@ -428,12 +428,14 @@ class ControllerProfile:
         for attr in ("left_stick", "right_stick"):
             if attr in raw:
                 s = raw[attr]
+                dz = clamp_int(s.get("inner_deadzone", 10), 0, 50)
+                outer = clamp_int(s.get("outer_limit", 100), max(dz + 10, 50), 100)
                 setattr(
                     prof,
                     attr,
                     StickConfig(
-                        inner_deadzone=clamp_int(s.get("inner_deadzone", 10), 0, 50),
-                        outer_limit=clamp_int(s.get("outer_limit", 100), 50, 100),
+                        inner_deadzone=dz,
+                        outer_limit=outer,
                         invert_x=bool(s.get("invert_x", False)),
                         invert_y=bool(s.get("invert_y", False)),
                         curve_type=clamp_int(s.get("curve_type", 2), 0, 10),
@@ -446,12 +448,14 @@ class ControllerProfile:
         for attr in ("left_trigger", "right_trigger"):
             if attr in raw:
                 t = raw[attr]
+                t_min = clamp_int(t.get("min_deadzone", 8), 0, 80)
+                t_max = clamp_int(t.get("max_limit", 95), max(t_min + 5, 20), 100)
                 setattr(
                     prof,
                     attr,
                     TriggerConfig(
-                        min_deadzone=clamp_int(t.get("min_deadzone", 8), 0, 80),
-                        max_limit=clamp_int(t.get("max_limit", 95), 20, 100),
+                        min_deadzone=t_min,
+                        max_limit=t_max,
                         curve_type=clamp_int(t.get("curve_type", 2), 0, 10),
                         p1_x=clamp_int(t.get("p1_x", 30), 0, 100),
                         p1_y=clamp_int(t.get("p1_y", 30), 0, 100),

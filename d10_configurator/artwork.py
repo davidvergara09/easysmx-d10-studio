@@ -158,12 +158,12 @@ FRONT_CONTROLS: Dict[str, Tuple[float, float, float]] = {
 }
 
 REAR_CONTROLS: Dict[str, Tuple[float, float, float]] = {
-    "M1": (134.0, 146.0, 22.0),
-    "M2": (262.0, 146.0, 22.0),
-    "LT": (108.0, 48.0, 20.0),
-    "RT": (288.0, 48.0, 20.0),
-    "LB": (105.0, 66.0, 18.0),
-    "RB": (291.0, 66.0, 18.0),
+    "M2": (134.0, 146.0, 22.0),
+    "M1": (262.0, 146.0, 22.0),
+    "RT": (108.0, 48.0, 20.0),
+    "LT": (288.0, 48.0, 20.0),
+    "RB": (105.0, 66.0, 18.0),
+    "LB": (291.0, 66.0, 18.0),
 }
 
 CONTROL_DISPLAY_NAMES: Dict[str, str] = {
@@ -185,8 +185,8 @@ CONTROL_DISPLAY_NAMES: Dict[str, str] = {
     "Start": "Botón Start / Menu (+)",
     "Home": "Botón Home / Guía",
     "M_BTN": "Botón multifunción M (Hardware)",
-    "M1": "Palanca trasera M1 (Izquierda)",
-    "M2": "Palanca trasera M2 (Derecha)",
+    "M1": "Palanca trasera M1 (Derecha al voltear)",
+    "M2": "Palanca trasera M2 (Izquierda al voltear)",
 }
 
 
@@ -494,14 +494,16 @@ class _D10ArtAssets:
         layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
 
-        # Top triggers / bumpers (LT/RT lock housings visible from rear!)
-        for side in (-1, 1):
+        # Top triggers / bumpers (Mirrored in rear view: RT/LOCK RT on left, LT/LOCK LT on right)
+        f_lbl = _load_font(6.5 * SS, bold=True)
+        for trig_lbl, side in (("RT", -1), ("LT", 1)):
             tx = _CX + side * 90.0
             d.polygon(
                 _scale_pts([(tx - 24, 58), (tx - 18, 37), (tx + 18, 37), (tx + 24, 58)], SS),
                 fill=(35, 45, 62, 255),
                 outline=(82, 100, 128, 255),
             )
+            d.text((tx * SS, 31.0 * SS), trig_lbl, fill=(138, 155, 178, 210), font=f_lbl, anchor="mm")
             # Trigger lock switch housing near upper palm
             lx = _CX + side * 86.0
             d.rounded_rectangle(
@@ -516,6 +518,7 @@ class _D10ArtAssets:
                 radius=3 * SS,
                 fill=(0, 190, 235, 195),
             )
+            d.text((lx * SS, 98.5 * SS), f"LOCK {trig_lbl}", fill=(100, 116, 139, 210), font=f_lbl, anchor="mm")
 
         # Rear hull silhouette (same outer contour)
         hull = _scale_pts(_catmull_rom_chain(_mirror_x(_HULL_HALF, _CX)), SS)
@@ -545,9 +548,9 @@ class _D10ArtAssets:
         for pin_x in (184, 191, 198, 205, 212):
             d.ellipse([(pin_x - 2) * SS, 170 * SS, (pin_x + 2) * SS, 174 * SS], fill=(215, 180, 90, 210))
 
-        # M1 (Left) & M2 (Right) curved ergonomic back paddles!
+        # M2 (Left when flipped) & M1 (Right when flipped) curved ergonomic back paddles!
         f_pad = _load_font(9 * SS, bold=True)
-        for name, side in (("M1", -1), ("M2", 1)):
+        for name, side in (("M2", -1), ("M1", 1)):
             cx_p = _CX + side * 64.0
             pts_p = _scale_pts(
                 [
@@ -669,13 +672,13 @@ class D10ControllerPreview(tk.Canvas):
 
         self._sel_halo = self.create_image(-100, -100, image=self._assets.halo_emerald, state="hidden")
 
-        # Back paddle callout tags (rear view only)
-        self._m1_tag_bg = self.create_rectangle(22, 133, 102, 159, fill="#111A28", outline=COL_CYAN, width=1, state="hidden")
-        self._m1_tag_line = self.create_line(102, 146, 117, 146, fill=COL_CYAN, width=1.5, state="hidden")
-        self._m1_tag_txt = self.create_text(62, 146, text="M1 → L3", fill=COL_CYAN, font=("Segoe UI", 8, "bold"), state="hidden")
-        self._m2_tag_bg = self.create_rectangle(294, 133, 374, 159, fill="#111A28", outline=COL_CYAN, width=1, state="hidden")
-        self._m2_tag_line = self.create_line(279, 146, 294, 146, fill=COL_CYAN, width=1.5, state="hidden")
-        self._m2_tag_txt = self.create_text(334, 146, text="M2 → R3", fill=COL_CYAN, font=("Segoe UI", 8, "bold"), state="hidden")
+        # Back paddle callout tags (rear view only: M2 on Left, M1 on Right)
+        self._m2_tag_bg = self.create_rectangle(22, 133, 102, 159, fill="#111A28", outline=COL_CYAN, width=1, state="hidden")
+        self._m2_tag_line = self.create_line(102, 146, 117, 146, fill=COL_CYAN, width=1.5, state="hidden")
+        self._m2_tag_txt = self.create_text(62, 146, text="M2 → R3", fill=COL_CYAN, font=("Segoe UI", 8, "bold"), state="hidden")
+        self._m1_tag_bg = self.create_rectangle(294, 133, 374, 159, fill="#111A28", outline=COL_CYAN, width=1, state="hidden")
+        self._m1_tag_line = self.create_line(279, 146, 294, 146, fill=COL_CYAN, width=1.5, state="hidden")
+        self._m1_tag_txt = self.create_text(334, 146, text="M1 → L3", fill=COL_CYAN, font=("Segoe UI", 8, "bold"), state="hidden")
 
         # Hover info banner at top-left
         self._hover_lbl = self.create_text(
@@ -731,6 +734,8 @@ class D10ControllerPreview(tk.Canvas):
             self.coords(self._rs_item, 244, 163)
             self.coords(self._lt_bar, 90, 39, 90, 43)
             self.coords(self._rt_bar, 270, 39, 270, 43)
+            self.itemconfig(self._lt_bar, fill="")
+            self.itemconfig(self._rt_bar, fill="")
             for hid in self._press_halos.values():
                 self.itemconfig(hid, state="hidden")
             return
@@ -747,9 +752,14 @@ class D10ControllerPreview(tk.Canvas):
 
         lt_w = (s.lt / 255.0) * 36.0
         rt_w = (s.rt / 255.0) * 36.0
-        self.coords(self._lt_bar, 90, 39, 90 + lt_w, 43)
+        if self._view == "front":
+            self.coords(self._lt_bar, 90, 39, 90 + lt_w, 43)
+            self.coords(self._rt_bar, 306 - rt_w, 39, 306, 43)
+        else:
+            # Rear view mirrors left/right: RT on left, LT on right
+            self.coords(self._rt_bar, 90, 39, 90 + rt_w, 43)
+            self.coords(self._lt_bar, 306 - lt_w, 39, 306, 43)
         self.itemconfig(self._lt_bar, fill=COL_CYAN if s.lt > 4 else "")
-        self.coords(self._rt_bar, 306 - rt_w, 39, 306, 43)
         self.itemconfig(self._rt_bar, fill=COL_CYAN if s.rt > 4 else "")
 
         active_map = {
@@ -877,12 +887,12 @@ class D10ControllerPreview(tk.Canvas):
                 gd.ellipse([26, 76, 54, 108], fill=(*lc, 70))
                 gd.ellipse([gw - 54, 76, gw - 26, 108], fill=(*rc, 70))
             else:
-                # Rear view: subtle side wrap glow at upper outer palm flank seams
+                # Rear view mirrors left/right: right grip LEDs (leds[9]) are on left edge
                 lc, rc = leds[2], leds[9]
-                gd.line([(32, 68), (27, 94)], fill=(*lc, 120), width=4)
-                gd.line([(gw - 32, 68), (gw - 27, 94)], fill=(*rc, 120), width=4)
-                cd.line([(61, 134), (52, 184)], fill=(*lc, 170), width=2)
-                cd.line([(PREVIEW_W - 61, 134), (PREVIEW_W - 52, 184)], fill=(*rc, 170), width=2)
+                gd.line([(32, 68), (27, 94)], fill=(*rc, 120), width=4)
+                gd.line([(gw - 32, 68), (gw - 27, 94)], fill=(*lc, 120), width=4)
+                cd.line([(61, 134), (52, 184)], fill=(*rc, 170), width=2)
+                cd.line([(PREVIEW_W - 61, 134), (PREVIEW_W - 52, 184)], fill=(*lc, 170), width=2)
 
             if self._show_dock:
                 dl, dc, dr = leds[1], leds[6], leds[12]

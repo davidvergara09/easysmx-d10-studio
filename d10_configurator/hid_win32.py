@@ -354,6 +354,14 @@ class Win32HidTransport:
             raise DeviceDisconnectedError(f"Mando desconectado o en modo X-Input (WinError {err})")
         raise OSError(f"{context} (WinError {err})")
 
+    def _cancel_overlapped(self, ov: _OVERLAPPED, transferred: wintypes.DWORD) -> None:
+        """Cancel pending I/O and wait until the driver finishes touching OVERLAPPED/buffer."""
+        try:
+            kernel32.CancelIoEx(self.handle, ctypes.byref(ov))
+        except Exception:
+            kernel32.CancelIo(self.handle)
+        kernel32.GetOverlappedResult(self.handle, ctypes.byref(ov), ctypes.byref(transferred), True)
+
     def write_report(self, packet64: bytes) -> None:
         if self._closed or self._broken:
             raise DeviceDisconnectedError("Transporte HID cerrado o desconectado")
@@ -382,7 +390,7 @@ class Win32HidTransport:
                         return
                     async_err = kernel32.GetLastError()
                     self._raise_for_win_error(async_err, "Error al escribir HID")
-                kernel32.CancelIo(self.handle)
+                self._cancel_overlapped(ov, bw)
                 raise TimeoutError("Timeout al escribir paquete HID")
             self._raise_for_win_error(err, "Error al escribir HID")
         finally:
@@ -416,7 +424,7 @@ class Win32HidTransport:
                     if not self._closed:
                         self._raise_for_win_error(async_err, "Error al leer HID")
                     return None
-                kernel32.CancelIo(self.handle)
+                self._cancel_overlapped(ov, br)
                 return None
             self._raise_for_win_error(err, "Dispositivo desconectado")
         finally:

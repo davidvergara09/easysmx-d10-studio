@@ -7,6 +7,7 @@ import pathlib
 import sys
 import threading
 import unittest
+import urllib.error
 import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -111,6 +112,42 @@ class StudioServerTests(unittest.TestCase):
             joined = " ".join(cmd)
             self.assertIn("--disable-sync", joined)
             self.assertIn("msImplicitSignin", joined)
+
+    def test_malformed_json_and_invalid_field_types_return_400(self) -> None:
+        def fake_scan() -> DevicePresence:
+            return DevicePresence(mode="disconnected")
+
+        mgr = StudioStateManager(session=ControllerSession(scan_fn=fake_scan, transport_factory=FakeHotplugTransport))
+        srv = StudioHTTPServer(state=mgr, auth_token="test")
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+        def post_expect_400(path: str, payload: object) -> None:
+            req = urllib.request.Request(
+                f"{base}{path}",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req, timeout=3)
+            self.assertEqual(ctx.exception.code, 400)
+            ctx.exception.close()
+
+        try:
+            post_expect_400("/api/draft", [1, 2, 3])
+            post_expect_400("/api/draft", {"profile": "not-a-dict"})
+            post_expect_400("/api/apply_ram", {})
+            post_expect_400("/api/save_flash", {"profile": None})
+            post_expect_400("/api/test_rumble", {"left": None, "right": 50})
+            post_expect_400("/api/test_rumble", {"left": True, "right": 50})
+            post_expect_400("/api/preview_rgb", {"brightness": None})
+            post_expect_400("/api/validate_import", ["bad"])
+        finally:
+            mgr.stop()
+            srv.shutdown()
+            srv.server_close()
 
 
 if __name__ == "__main__":

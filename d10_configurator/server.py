@@ -85,7 +85,15 @@ def _profile_to_dict(prof: ControllerProfile) -> Dict[str, Any]:
     }
 
 
+def _safe_int_arg(value: Any, lo: int, hi: int, name: str) -> int:
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f"Valor inválido para '{name}': {value!r}")
+    return clamp_int(value, lo, hi)
+
+
 def _profile_from_dict(data: Dict[str, Any]) -> ControllerProfile:
+    if not isinstance(data, dict):
+        raise ValueError("El perfil debe ser un objeto JSON")
     return ControllerProfile.from_json(json.dumps(data))
 
 
@@ -215,15 +223,16 @@ class StudioStateManager:
             self.dirty_flash = True
 
     def preview_rgb(self, rgb_dict: Dict[str, Any]) -> Dict[str, Any]:
+        mode = _safe_int_arg(rgb_dict.get("mode", 2), 0, 3, "mode")
         cfg = RgbConfig(
             enabled=bool(rgb_dict.get("enabled", True)),
-            mode=clamp_int(rgb_dict.get("mode", 2), 0, 3),
-            brightness=clamp_int(rgb_dict.get("brightness", 100), 0, 100),
-            speed=clamp_int(rgb_dict.get("speed", 50), 0, 100),
-            r=clamp_int(rgb_dict.get("r", 0), 0, 255),
-            g=clamp_int(rgb_dict.get("g", 115), 0, 255),
-            b=clamp_int(rgb_dict.get("b", 255), 0, 255),
-            has_color=clamp_int(rgb_dict.get("mode", 2), 0, 3) in (0, 1),
+            mode=mode,
+            brightness=_safe_int_arg(rgb_dict.get("brightness", 100), 0, 100, "brightness"),
+            speed=_safe_int_arg(rgb_dict.get("speed", 50), 0, 100, "speed"),
+            r=_safe_int_arg(rgb_dict.get("r", 0), 0, 255, "r"),
+            g=_safe_int_arg(rgb_dict.get("g", 115), 0, 255, "g"),
+            b=_safe_int_arg(rgb_dict.get("b", 255), 0, 255, "b"),
+            has_color=mode in (0, 1),
         )
         self.session.run_cmd(lambda c: c.apply_rgb(cfg))
         with self._lock:
@@ -258,8 +267,8 @@ class StudioStateManager:
             return self.snapshot()
 
     def test_rumble(self, left_pct: int, right_pct: int) -> Dict[str, Any]:
-        lp = clamp_int(left_pct, 0, 100)
-        rp = clamp_int(right_pct, 0, 100)
+        lp = _safe_int_arg(left_pct, 0, 100, "left")
+        rp = _safe_int_arg(right_pct, 0, 100, "right")
         self.session.run_cmd(lambda c: c.test_rumble(lp, rp, 0x03))
         return {"ok": True}
 
@@ -354,9 +363,15 @@ class _StudioHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _read_json(self) -> Dict[str, Any]:
-        length = int(self.headers.get("Content-Length", "0") or "0")
+        raw_len = self.headers.get("Content-Length", "0") or "0"
+        length = int(raw_len)
+        if length < 0 or length > 2 * 1024 * 1024:
+            raise ValueError("Tamaño de petición JSON inválido")
         raw = self.rfile.read(length) if length > 0 else b"{}"
-        return json.loads(raw.decode("utf-8"))
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Se esperaba un objeto JSON")
+        return data
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
@@ -404,14 +419,23 @@ class _StudioHandler(BaseHTTPRequestHandler):
             if rel == "/api/reconnect":
                 self._send_json(HTTPStatus.OK, self.server.state.reconnect())
             elif rel == "/api/draft":
-                self.server.state.update_draft(body["profile"])
+                prof_obj = body.get("profile")
+                if not isinstance(prof_obj, dict):
+                    raise ValueError("Campo 'profile' inválido o ausente")
+                self.server.state.update_draft(prof_obj)
                 self._send_json(HTTPStatus.OK, {"ok": True})
             elif rel == "/api/preview_rgb":
                 self._send_json(HTTPStatus.OK, self.server.state.preview_rgb(body))
             elif rel == "/api/apply_ram":
-                self._send_json(HTTPStatus.OK, self.server.state.apply_ram(body["profile"]))
+                prof_obj = body.get("profile")
+                if not isinstance(prof_obj, dict):
+                    raise ValueError("Campo 'profile' inválido o ausente")
+                self._send_json(HTTPStatus.OK, self.server.state.apply_ram(prof_obj))
             elif rel == "/api/save_flash":
-                self._send_json(HTTPStatus.OK, self.server.state.save_flash(body["profile"]))
+                prof_obj = body.get("profile")
+                if not isinstance(prof_obj, dict):
+                    raise ValueError("Campo 'profile' inválido o ausente")
+                self._send_json(HTTPStatus.OK, self.server.state.save_flash(prof_obj))
             elif rel == "/api/test_rumble":
                 self._send_json(
                     HTTPStatus.OK,
