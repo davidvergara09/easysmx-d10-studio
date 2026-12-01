@@ -8,18 +8,23 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
+from d10_configurator.artwork import HAS_GUI_ARTWORK  # noqa: E402
 from d10_configurator.protocol import (  # noqa: E402
+    ALLOWED_COMMANDS,
+    CMD_FACTORY_RESET,
     CMD_READ_ALL_CFG,
     CMD_READ_MACROS,
     CMD_READ_REMAPS,
     CMD_READ_RGB,
     CMD_SAVE_FLASH,
+    CMD_SET_GYRO,
     CMD_SET_MACRO,
     CMD_SET_REMAP,
     CMD_SET_RGB_COLOR,
     CMD_SET_RGB_MODE,
     CMD_SET_STICK_ADV,
     CMD_SET_STICK_CURVES,
+    CMD_SET_SYS_FLAG,
     CMD_SET_TRIGGER_BOUNDS,
     CMD_SET_TRIGGER_CURVE,
     CMD_STATUS,
@@ -303,6 +308,56 @@ class ProtocolTests(unittest.TestCase):
         )
         self.assertEqual(wf_leds[:7], wf_leds[7:])
 
+    def test_command_whitelist_frame_integrity_and_factory_reset_guard(self) -> None:
+        from test_session import FakeHotplugTransport
+
+        # Unknown and unused commands must be blocked by ALLOWED_COMMANDS whitelist
+        for forbidden_cmd in (0x99, CMD_SET_SYS_FLAG, CMD_SET_GYRO, CMD_SET_STICK_CURVES):
+            self.assertNotIn(forbidden_cmd, ALLOWED_COMMANDS)
+            with self.assertRaises(SafetyError):
+                build_tx_packet(forbidden_cmd, [0x00], seq=1)
+
+        # Invalid report ID, bad frame_len, or trailing non-zero padding must raise SafetyError
+        with self.assertRaises(SafetyError):
+            bad_rid = bytes([0x04, 0x04, CMD_STATUS, 0x00, 0x01]).ljust(REPORT_SIZE, b"\x00")
+            assert_packet_safe(bad_rid)
+        with self.assertRaises(SafetyError):
+            bad_len = bytes([REPORT_ID_OUT, 0x02, CMD_STATUS, 0x00]).ljust(REPORT_SIZE, b"\x00")
+            assert_packet_safe(bad_len)
+        with self.assertRaises(SafetyError):
+            dirty_tail = bytearray(build_tx_packet(CMD_STATUS, [0x00], seq=1))
+            dirty_tail[20] = 0xFF
+            assert_packet_safe(bytes(dirty_tail))
+
+        # Generic xfer cannot invoke CMD_FACTORY_RESET; only D10Client.factory_reset() may
+        tr = FakeHotplugTransport("fake")
+        client = D10Client(tr)
+        with self.assertRaises(SafetyError):
+            client.xfer(CMD_FACTORY_RESET, [0x00])
+        self.assertEqual(len(tr.tx_packets), 0)
+        client.factory_reset()
+        self.assertEqual(tr.tx_packets[-1][2], CMD_FACTORY_RESET)
+
+        # Full workflow (apply_full_profile_ram + save_to_flash + read_profile) passes whitelist on every packet
+        tr2 = FakeHotplugTransport("fake2")
+        client2 = D10Client(tr2)
+        prof = ControllerProfile()
+        prof.remaps[0x01] = 0xA6
+        prof.macros[0x02] = BackButtonMacro(0x02, 2, [MacroStep([0xA0, 0xA4], 60, 20)])
+        prof.rgb = RgbConfig(enabled=True, mode=0, brightness=80, speed=40, r=10, g=20, b=30, has_color=True)
+        prof.stick_swap_mode = 1
+
+        restored_json = ControllerProfile.from_json(prof.to_json())
+        self.assertEqual(restored_json.stick_swap_mode, 1)
+
+        client2.apply_full_profile_ram(prof)
+        client2.save_to_flash()
+        _ = client2.read_profile()
+        self.assertGreater(len(tr2.tx_packets), 20)
+        for pkt in tr2.tx_packets:
+            assert_packet_safe(pkt)
+            self.assertIn(pkt[2], ALLOWED_COMMANDS)
+
     def test_rear_view_mirror_and_m1_m2_orientation(self) -> None:
         from d10_configurator.artwork import REAR_CONTROLS
         from d10_configurator.protocol import BUTTON_BY_KEY, CMD_SET_TURBO, encode_turbo
@@ -338,6 +393,42 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(prof.turbos[0xA0].rate_hz, 50)
         self.assertEqual(prof.turbos[0xA0].mode, 1)
         self.assertEqual(prof.turbos[0xA1].mode, 2)
+
+    def test_stick_swap_mode_and_gyro_raw_roundtrip_and_legacy_import(self) -> None:
+        prof = ControllerProfile()
+        prof.stick_swap_mode = 1
+        prof.gyro_raw = (0x01, 0xA5, 0xFF)
+        exported = prof.to_json()
+        restored = ControllerProfile.from_json(exported)
+        self.assertEqual(restored.stick_swap_mode, 1)
+        self.assertEqual(restored.gyro_raw, (0x01, 0xA5, 0xFF))
+
+        # Assumed 0..1 clamp for stick_swap_mode
+        clamped = ControllerProfile.from_json('{"stick_swap_mode": 5}')
+        self.assertEqual(clamped.stick_swap_mode, 1)
+
+        # Legacy JSON missing stick_swap_mode and gyro_raw must default safely
+        legacy = ControllerProfile.from_json('{"remaps": {"M1": "A"}}')
+        self.assertEqual(legacy.stick_swap_mode, 0)
+        self.assertEqual(legacy.gyro_raw, ())
+        self.assertEqual(legacy.remaps[0x01], 0xA0)
+
+    @unittest.skipUnless(HAS_GUI_ARTWORK, "Requiere Pillow y Tkinter")
+    def test_gui_artwork_only_when_pillow_and_tk_installed(self) -> None:
+        import tkinter as tk
+        from d10_configurator.artwork import _D10ArtAssets
+
+        try:
+            root = tk.Tk()
+            root.withdraw()
+        except tk.TclError:
+            self.skipTest("Sin pantalla Tk disponible")
+        try:
+            assets = _D10ArtAssets()
+            self.assertGreater(assets.front_base.width, 0)
+            self.assertGreater(assets.rear_base.width, 0)
+        finally:
+            root.destroy()
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="studio-token" content="" />
   <title>EasySMX D10 Studio</title>
   <link rel="stylesheet" href="/assets/styles.css" />
 </head>
@@ -13,7 +14,7 @@
       <div class="brand">
         <div class="brand-badge">D10</div>
         <div class="brand-meta">
-          <div class="brand-title">EasySMX D10</div>
+          <div class="brand-title">EasySMX D10 <span class="demo-badge hidden" id="demoBadge">MODO DEMO</span></div>
           <div class="brand-sub" id="fwLabel">Studio USB · MI_02</div>
         </div>
       </div>
@@ -239,8 +240,13 @@
                     <div class="macro-list" id="macroStepList"></div>
                     <div class="macro-toolbar">
                       <button class="btn btn-primary btn-sm" id="btnAddMacroStep">+ Añadir paso</button>
+                      <button class="btn btn-subtle btn-sm" id="btnCalibrateButtons">Calibrar botones</button>
+                      <button class="btn btn-secondary btn-sm" id="btnRecordMacro">Grabar macro</button>
                       <button class="btn btn-subtle btn-sm" id="btnClearMacro">Vaciar macro</button>
                     </div>
+                    <div class="macro-rec-hint muted" id="macroCalHint">Calibración requerida para grabar macros desde el mando.</div>
+                    <div class="macro-quality-stats hidden" id="macroQualityStats"></div>
+                    <div class="macro-rec-notice">La grabación depende de la tasa de muestreo de telemetría; revisa los tiempos antes de aplicar.</div>
                   </div>
                 </div>
 
@@ -350,6 +356,13 @@
                   </div>
                   <div class="trig-meter"><div class="trig-meter-fill" id="rtTabFill"></div></div>
                   <div class="trig-fields-grid" id="rtFields"></div>
+                </div>
+              </div>
+
+              <div class="card" style="padding:11px 16px;">
+                <div class="card-head" style="margin-bottom:0;">
+                  <span class="muted">Intercambio de sticks en firmware (<code>stick_swap_mode</code>, sin comando de escritura verificado): <strong id="stickSwapModeRo">Estándar (0)</strong></span>
+                  <span class="badge-chip">Solo lectura</span>
                 </div>
               </div>
             </div>
@@ -464,6 +477,7 @@
                   <canvas id="imuHorizonCanvas" width="128" height="128"></canvas>
                   <div class="imu-bars" id="imuBarsList"></div>
                 </div>
+                <div class="muted" id="gyroRawRo" style="margin-top:8px;font-size:11px;">gyro_raw (Solo lectura): --</div>
               </div>
 
               <!-- Turbo Rapid Fire -->
@@ -479,7 +493,11 @@
               <div class="card">
                 <div class="card-head">
                   <h2>Modos X-Input / D-Input y Diagnóstico</h2>
-                  <span class="badge-chip badge-green">OTA Bloqueado</span>
+                  <div class="preset-group">
+                    <button class="btn btn-subtle btn-sm" id="btnHidScan">Escanear interfaces HID</button>
+                    <button class="btn btn-subtle btn-sm" id="btnCopyDiagnostics">Copiar diagnóstico</button>
+                    <span class="badge-chip badge-green">OTA Bloqueado</span>
+                  </div>
                 </div>
                 <ul class="guide-list">
                   <li><strong>Hot-Plug automático:</strong> Al pasar el mando a X-Input y volver a D-Input (<em>Select + Start 2s</em> o interruptor trasero), Studio reconecta sin perder tus cambios.</li>
@@ -494,13 +512,27 @@
         </div>
       </main>
 
+      <!-- Expandable Post-Write Verification Diffs Banner -->
+      <div class="verify-banner hidden" id="verifyDetailsBanner">
+        <div class="verify-banner-head">
+          <div class="verify-banner-title" id="verifyBannerTitle">Diferencias detectadas tras verificar en RAM</div>
+          <div class="verify-banner-actions">
+            <button class="btn btn-danger-outline btn-sm hidden" id="btnForceSaveFlash">Guardar de todos modos</button>
+            <button class="btn btn-subtle btn-sm" id="btnCloseVerifyBanner">Cerrar</button>
+          </div>
+        </div>
+        <div class="verify-diffs-list" id="verifyDiffsList"></div>
+      </div>
+
       <!-- Bottom Unified Action Bar -->
       <footer class="action-bar">
         <div class="action-status">
           <span class="sync-dot" id="syncDot"></span>
           <span id="syncText">Sincronizado con el mando</span>
+          <button class="verify-badge hidden" id="verifyBadge" type="button" title="Ver detalles de verificación"></button>
         </div>
         <div class="action-buttons">
+          <button class="btn btn-subtle" id="btnBackups">Respaldos</button>
           <button class="btn btn-subtle" id="btnExportJson">Exportar JSON</button>
           <button class="btn btn-subtle" id="btnImportJson">Importar JSON</button>
           <input type="file" id="importFileInput" accept=".json" class="hidden" />
@@ -553,6 +585,104 @@
       <div class="modal-foot">
         <button class="btn btn-subtle" id="btnCancelFactory">Cancelar</button>
         <button class="btn btn-danger" id="btnConfirmFactory">Sí, restablecer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Automatic Profile Backups -->
+  <div class="modal-backdrop hidden" id="backupsModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Respaldos automáticos</h3>
+        <button class="modal-close" id="btnCloseBackupsModal">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="backup-notice">
+          Aviso: restaurar un respaldo lo carga solo como borrador en la app. Aún debes pulsar <strong>Aplicar en RAM</strong> o <strong>Guardar en Flash</strong> para enviarlo al mando.
+        </div>
+        <div class="backups-list" id="backupsList">
+          <div class="empty-hint">Cargando respaldos...</div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-subtle" id="btnRefreshBackups">Actualizar</button>
+        <button class="btn btn-primary" id="btnCloseBackupsFoot">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Read-Only HID Interface Scanner -->
+  <div class="modal-backdrop hidden" id="hidScanModal">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-head">
+        <h3>Escáner de interfaces HID (Solo lectura)</h3>
+        <button class="modal-close" id="btnCloseHidScanModal">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="backup-notice">
+          Solo lectura: consulta SetupAPI y capacidades con acceso 0 (sin enviar comandos ni abrir escritura).
+        </div>
+        <div class="hid-scan-toolbar">
+          <label class="toggle-chip">
+            <input type="checkbox" id="chkHidScanAll" />
+            <span class="switch-mini"></span>
+            <span>Mostrar todos los dispositivos HID</span>
+          </label>
+          <input type="text" class="num-input hid-vid-input" id="hidExtraVidInput" placeholder="VID extra (ej. 0x2DC8)" />
+          <button class="btn btn-subtle btn-sm" id="btnRefreshHidScan">Volver a escanear</button>
+          <button class="btn btn-primary btn-sm" id="btnCopyHidScanJson">Copiar JSON</button>
+        </div>
+        <div class="hid-table-wrap">
+          <table class="hid-table">
+            <thead>
+              <tr>
+                <th>Sospechoso</th>
+                <th>VID</th>
+                <th>PID</th>
+                <th>MI</th>
+                <th>Producto</th>
+                <th>UsagePage</th>
+                <th>Usage</th>
+                <th>In / Out / Feat</th>
+                <th>Path</th>
+              </tr>
+            </thead>
+            <tbody id="hidScanTbody">
+              <tr><td colspan="9" class="muted">Escaneando...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-subtle" id="btnCloseHidScanFoot">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Calibrated Button Mapping Wizard -->
+  <div class="modal-backdrop hidden" id="calibrationModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Calibrar botones (Solo lectura)</h3>
+        <button class="modal-close" id="btnCloseCalModal">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="backup-notice">
+          Aprende de tu mando los bits reales de cada botón antes de grabar macros (LT/RT usan umbral analógico &gt; 128).
+        </div>
+        <div class="cal-step-box">
+          <div class="cal-step-progress" id="calStepProgress">Paso 0 / 0</div>
+          <div class="cal-step-prompt" id="calStepPrompt">Pulsa «Capturar reposo» sin tocar ningún botón.</div>
+          <div class="cal-error-msg hidden" id="calErrorMsg"></div>
+        </div>
+        <div class="cal-chips-grid" id="calChipsGrid"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-subtle btn-sm" id="btnCalReset">Reiniciar / Borrar</button>
+        <button class="btn btn-subtle" id="btnCalStartIdle">1. Capturar reposo</button>
+        <button class="btn btn-subtle" id="btnCalSkipStep">Omitir</button>
+        <button class="btn btn-primary" id="btnCalCaptureStep">2. Capturar botón</button>
+        <button class="btn btn-success hidden" id="btnCalFinish">Guardar calibración</button>
       </div>
     </div>
   </div>

@@ -5,11 +5,18 @@
   const state = {
     catalog: null,
     profile: null,
+    demo: false,
     connected: false,
     mode: "disconnected",
     usb_instances: [],
     dirty_ram: false,
     dirty_flash: false,
+    verification: null,
+    pendingForceFlash: false,
+    calibration: null,
+    calStepIdx: 0,
+    calIdleCaptured: false,
+    recording: null,
     event_seq: 0,
     telemSeq: -1,
     latestSample: null,
@@ -20,6 +27,8 @@
     imuShown: null,
     lastFrameTime: performance.now(),
     rgbLiveDebounce: null,
+    draftDebounce: null,
+    draftSaveFailed: false,
     rumbleUntil: 0,
     busy: false,
     draggingCurve: null, // { stickKey, pointIdx }
@@ -60,19 +69,40 @@
     $$('input[type="range"]').forEach(updateRangeFill);
   }
 
+  const STUDIO_TOKEN =
+    document.querySelector('meta[name="studio-token"]')?.getAttribute("content") || "";
+
   async function apiGet(url) {
-    const res = await fetch(url, { cache: "no-store" });
-    return res.json();
+    const res = await fetch(url, {
+      cache: "no-store",
+      headers: { "X-Studio-Token": STUDIO_TOKEN },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.error || "Error de comunicación");
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
   }
 
   async function apiPost(url, payload = {}) {
     const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Studio-Token": STUDIO_TOKEN,
+      },
       body: JSON.stringify(payload),
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Error de comunicación");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.error || "Error de comunicación");
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
     return data;
   }
 
@@ -97,7 +127,18 @@
     state.dirty_flash = true;
     updateSyncStatusUI();
     renderAllSummaries();
-    apiPost("/api/draft", { profile: state.profile }).catch(() => {});
+    clearTimeout(state.draftDebounce);
+    state.draftDebounce = setTimeout(async () => {
+      try {
+        await apiPost("/api/draft", { profile: state.profile });
+        state.draftSaveFailed = false;
+      } catch (_err) {
+        if (!state.draftSaveFailed) {
+          state.draftSaveFailed = true;
+          showToast("Aviso: no se pudo guardar el borrador local", "err");
+        }
+      }
+    }, 150);
   }
 
   function setBusy(on, labelText) {
@@ -134,6 +175,8 @@
 
   // ---- Connection Chrome ----
   function updateConnectionUI(snap) {
+    state.demo = !!snap.demo;
+    $("#demoBadge").classList.toggle("hidden", !state.demo);
     state.connected = !!snap.connected;
     state.mode = snap.mode || "disconnected";
     state.usb_instances = snap.usb_instances || [];
@@ -587,6 +630,11 @@
     drawStickCurveCanvas(key);
     drawStickRingCanvas(key, state.latestSample);
     refreshAllRangeFills();
+    const swapEl = $("#stickSwapModeRo");
+    if (swapEl) {
+      const sw = Number(state.profile.stick_swap_mode || 0);
+      swapEl.textContent = sw ? `Intercambiado (${sw}) · Solo lectura` : "Estándar (0) · Solo lectura";
+    }
   }
 
   function drawStickRingCanvas(key, sample) {
@@ -1000,6 +1048,13 @@
       if (sel) sel.value = String(t.mode);
       if (rate) rate.value = String(t.rate_hz);
     });
+    const gyroEl = $("#gyroRawRo");
+    if (gyroEl) {
+      const bytes = Array.isArray(state.profile.gyro_raw) ? state.profile.gyro_raw : [];
+      gyroEl.textContent = bytes.length
+        ? "gyro_raw (Solo lectura): " + bytes.map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(" ")
+        : "gyro_raw (Solo lectura): sin datos";
+    }
   }
 
   function renderAllSummaries() {
@@ -1030,6 +1085,192 @@
     $("#qcRumbleSummary").textContent = `Izq. ${state.profile.rumble.left}% · Der. ${state.profile.rumble.right}%`;
   }
 
+  function renderVerificationUI(ver, forceOption = false, expandBanner = false) {
+    const badge = $("#verifyBadge");
+    const banner = $("#verifyDetailsBanner");
+    const list = $("#verifyDiffsList");
+    const btnForce = $("#btnForceSaveFlash");
+    state.verification = ver || null;
+    state.pendingForceFlash = !!forceOption;
+
+    if (!ver) {
+      badge.classList.add("hidden");
+      banner.classList.add("hidden");
+      return;
+    }
+    badge.classList.remove("hidden");
+    const diffs = Array.isArray(ver.diffs) ? ver.diffs : [];
+    if (ver.ok === true) {
+      badge.className = "verify-badge ok";
+      badge.textContent = "Verificado ✔";
+    } else if (ver.ok === false) {
+      badge.className = "verify-badge warn";
+      badge.textContent = `Diferencias detectadas (${diffs.length})`;
+    } else {
+      badge.className = "verify-badge muted";
+      badge.textContent = "Sin relectura RAM";
+    }
+
+    $("#verifyBannerTitle").textContent =
+      ver.ok === false
+        ? `Diferencias detectadas tras verificar (${diffs.length})`
+        : ver.ok === null
+          ? `Advertencia de verificación: ${ver.error || "No se pudo releer"}`
+          : "Verificación completada sin diferencias";
+
+    btnForce.classList.toggle("hidden", !forceOption);
+    list.innerHTML = "";
+    if (!diffs.length) {
+      const p = document.createElement("div");
+      p.className = "muted";
+      p.textContent = ver.error || "Todos los parámetros comparables coinciden con el mando.";
+      list.appendChild(p);
+    } else {
+      diffs.forEach((d) => {
+        const row = document.createElement("div");
+        row.className = "verify-diff-row";
+        const c1 = document.createElement("code");
+        c1.textContent = `${d.section}.${d.field}`;
+        const c2 = document.createElement("span");
+        c2.textContent = `Esperado: ${JSON.stringify(d.expected)}`;
+        const c3 = document.createElement("span");
+        c3.textContent = `Leído: ${JSON.stringify(d.actual)}`;
+        const c4 = document.createElement("span");
+        c4.className = "muted";
+        c4.textContent = d.section;
+        row.append(c1, c2, c3, c4);
+        list.appendChild(row);
+      });
+    }
+    if (Array.isArray(ver.skipped) && ver.skipped.length) {
+      const sk = document.createElement("div");
+      sk.className = "verify-skipped-note";
+      sk.textContent = `Campos omitidos en comparación: ${ver.skipped.join(", ")}`;
+      list.appendChild(sk);
+    }
+    if (expandBanner) {
+      banner.classList.remove("hidden");
+    }
+  }
+
+  function syncMacroRecorderControls() {
+    const cal = state.calibration;
+    const rec = state.recording;
+    const hint = $("#macroCalHint");
+    const recBtn = $("#btnRecordMacro");
+    if (!hint || !recBtn) return;
+
+    const isRec = !!(rec && rec.active);
+    const calValid = !!(cal && cal.valid);
+    if (isRec) {
+      const elapsed = Number(rec.elapsed_s || 0).toFixed(1);
+      const maxS = Number(rec.max_seconds || 30);
+      recBtn.textContent = `Detener grabación (${elapsed}s / ${maxS}s)`;
+      recBtn.classList.add("macro-rec-active");
+      recBtn.disabled = false;
+    } else {
+      recBtn.textContent = "Grabar macro";
+      recBtn.classList.remove("macro-rec-active");
+      recBtn.disabled = !state.connected || !calValid;
+    }
+
+    if (calValid) {
+      const warnSuffix =
+        Array.isArray(cal.warnings) && cal.warnings.length
+          ? ` · Aviso: ${cal.warnings.join(" ")}`
+          : "";
+      hint.textContent = `Calibración lista (${cal.calibrated_count}/${cal.total_count} botones)${warnSuffix}`;
+    } else {
+      hint.textContent = cal?.reason || "Sin calibrar: pulsa «Calibrar botones» antes de grabar.";
+    }
+    if (rec?.last_result) {
+      renderRecordingQualityUI(rec.last_result);
+    }
+  }
+
+  function renderRecordingQualityUI(res) {
+    const el = $("#macroQualityStats");
+    if (!el) return;
+    const q = res?.quality || (res && "sample_rate_hz" in res ? res : null);
+    if (!q || !q.sample_count) {
+      el.classList.add("hidden");
+      return;
+    }
+    const baseTxt =
+      `Muestreo: ${q.sample_rate_hz} muestras/s · Máx. intervalo: ${q.max_gap_ms} ms · Huecos (>20 ms): ${q.gap_count}`;
+    el.textContent = q.warning ? `${baseTxt} — ${q.warning}` : baseTxt;
+    el.classList.toggle("warn", !!(q.has_gaps || q.warning));
+    el.classList.remove("hidden");
+  }
+
+  function applyRecordingResultToDraft(res) {
+    if (!res || !Array.isArray(res.steps)) return;
+    const code = Number(res.back_btn || (state.selectedCtrl === "M2" ? 2 : 1));
+    const keyStr = String(code);
+    delete state.backModeOverride[keyStr];
+    if (!state.profile.macros[keyStr]) {
+      state.profile.macros[keyStr] = { button_code: code, trigger_mode: 1, steps: [] };
+    }
+    state.profile.macros[keyStr].button_code = code;
+    state.profile.macros[keyStr].steps = res.steps;
+    state.profile.remaps[keyStr] = code;
+    state.selectedCtrl = code === 2 ? "M2" : "M1";
+    renderRecordingQualityUI(res);
+    markDirty();
+    renderButtonsEditor();
+    if (res.steps.length) {
+      showToast(
+        res.warning || `Macro grabado en borrador (${res.steps.length} pasos). Revisa tiempos antes de aplicar.`,
+        res.truncated || res.quality_warning ? "info" : "ok"
+      );
+    } else {
+      showToast(res.warning || "No se detectaron pulsaciones calibradas durante la grabación.", "info");
+    }
+  }
+
+  function renderCalibrationModal() {
+    const cal = state.calibration;
+    const buttons = cal?.buttons || [];
+    const grid = $("#calChipsGrid");
+    const prog = $("#calStepProgress");
+    const prompt = $("#calStepPrompt");
+    const btnFinish = $("#btnCalFinish");
+    if (!buttons.length) return;
+
+    state.calStepIdx = clamp(state.calStepIdx, 0, buttons.length - 1);
+    const cur = buttons[state.calStepIdx];
+    const boundCount = buttons.filter((b) => b.bound).length;
+    prog.textContent = `Paso ${state.calStepIdx + 1} / ${buttons.length} · Calibrados: ${boundCount}`;
+
+    if (!state.calIdleCaptured) {
+      prompt.textContent = "1. Suelta todos los botones y pulsa «1. Capturar reposo».";
+    } else {
+      prompt.textContent = `2. Mantén pulsado «${cur.label}» y pulsa «2. Capturar botón» (o «Omitir»).`;
+    }
+
+    grid.innerHTML = "";
+    buttons.forEach((b, idx) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "cal-chip";
+      if (idx === state.calStepIdx) chip.classList.add("current");
+      if (b.bound) chip.classList.add("bound");
+      else if (b.skipped) chip.classList.add("skipped");
+      chip.textContent = `${b.short}${b.bound ? " ✔" : b.skipped ? " ⏭" : ""}`;
+      chip.title = b.label;
+      chip.onclick = () => {
+        state.calStepIdx = idx;
+        $("#calErrorMsg").classList.add("hidden");
+        renderCalibrationModal();
+      };
+      grid.appendChild(chip);
+    });
+
+    $("#btnCalCaptureStep").disabled = !state.calIdleCaptured;
+    $("#btnCalSkipStep").disabled = !state.calIdleCaptured;
+    btnFinish.classList.toggle("hidden", boundCount === 0);
+  }
+
   function loadSnapshotToUI(snap, reloadProfile = true) {
     if (snap.catalog) {
       const firstInit = !state.catalog;
@@ -1055,8 +1296,18 @@
       syncExtrasControls();
       renderAllSummaries();
     }
+    if ("calibration" in snap) state.calibration = snap.calibration;
+    if ("recording" in snap) state.recording = snap.recording;
     updateConnectionUI(snap);
     updateSyncStatusUI();
+    syncMacroRecorderControls();
+    if ("verification" in snap) {
+      renderVerificationUI(
+        snap.verification,
+        false,
+        snap.verification?.ok === false
+      );
+    }
   }
 
   // ---- Animation & 60 FPS Telemetry Loop ----
@@ -1147,6 +1398,15 @@
           state.telemSeq = t.seq;
           state.latestSample = t.sample;
           renderLiveTelemetry(t.sample);
+        }
+        if (t.recording) {
+          const wasActive = !!(state.recording && state.recording.active);
+          state.recording = t.recording;
+          if (wasActive && !t.recording.active && t.recording.last_result) {
+            applyRecordingResultToDraft(t.recording.last_result);
+          } else {
+            syncMacroRecorderControls();
+          }
         }
       } catch (_e) {
         // Transient shutdown/reload ignored cleanly
@@ -1303,7 +1563,12 @@
         state.busy = false;
         loadSnapshotToUI(snap, true);
         updateSyncStatusUI();
-        showToast("Ajustes aplicados en RAM (activos mientras siga encendido)", "ok");
+        if (snap.verification?.ok === false) {
+          renderVerificationUI(snap.verification, false, true);
+          showToast("Aplicado en RAM, pero se detectaron diferencias en la verificación", "err");
+        } else {
+          showToast("Ajustes aplicados en RAM (activos mientras siga encendido)", "ok");
+        }
       } catch (err) {
         state.busy = false;
         updateSyncStatusUI();
@@ -1313,20 +1578,140 @@
       }
     };
 
-    $("#btnSaveFlash").onclick = async () => {
-      setBusy(true, "Aplicando y guardando en Flash del mando...");
+    async function performSaveFlash(force = false) {
+      setBusy(true, force ? "Forzando guardado en Flash..." : "Aplicando y guardando en Flash del mando...");
       try {
-        const snap = await apiPost("/api/save_flash", { profile: state.profile });
+        const snap = await apiPost("/api/save_flash", { profile: state.profile, force });
         state.busy = false;
+        state.pendingForceFlash = false;
         loadSnapshotToUI(snap, true);
         updateSyncStatusUI();
+        if (snap.verification?.ok === false) {
+          renderVerificationUI(snap.verification, false, true);
+        }
         showToast("Guardado permanentemente en Flash (conservado incluso en X-Input)", "ok");
       } catch (err) {
         state.busy = false;
         updateSyncStatusUI();
+        if (err.data?.verification) {
+          renderVerificationUI(err.data.verification, true, true);
+        }
         showToast(err.message, "err");
       } finally {
         setBusy(false);
+      }
+    }
+
+    $("#btnSaveFlash").onclick = () => performSaveFlash(false);
+    $("#btnForceSaveFlash").onclick = () => performSaveFlash(true);
+    $("#btnCloseVerifyBanner").onclick = () => $("#verifyDetailsBanner").classList.add("hidden");
+    $("#verifyBadge").onclick = () => $("#verifyDetailsBanner").classList.toggle("hidden");
+
+    // Button Calibration & Live Macro Recorder
+    $("#btnCalibrateButtons").onclick = async () => {
+      try {
+        const cal = await apiGet("/api/calibration");
+        state.calibration = cal;
+        state.calIdleCaptured = false;
+        const firstPending = (cal.buttons || []).findIndex((b) => !b.bound);
+        state.calStepIdx = firstPending >= 0 ? firstPending : 0;
+        $("#calErrorMsg").classList.add("hidden");
+        renderCalibrationModal();
+        $("#calibrationModal").classList.remove("hidden");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    };
+    $("#btnCloseCalModal").onclick = () => $("#calibrationModal").classList.add("hidden");
+
+    $("#btnCalStartIdle").onclick = async () => {
+      $("#calErrorMsg").classList.add("hidden");
+      try {
+        const res = await apiPost("/api/calibration/start", { phase: "reposo", duration_ms: 400 });
+        state.calibration = res.calibration;
+        state.calIdleCaptured = true;
+        state.calStepIdx = 0;
+        renderCalibrationModal();
+        showToast("Estado en reposo capturado. Ahora calibra cada botón.", "ok");
+      } catch (err) {
+        $("#calErrorMsg").textContent = err.message;
+        $("#calErrorMsg").classList.remove("hidden");
+      }
+    };
+
+    async function runCalStep(skip) {
+      const buttons = state.calibration?.buttons || [];
+      const cur = buttons[state.calStepIdx];
+      if (!cur) return;
+      $("#calErrorMsg").classList.add("hidden");
+      try {
+        const res = await apiPost("/api/calibration/capture", {
+          button_code: cur.code,
+          skip,
+          duration_ms: 1500,
+        });
+        state.calibration = res.calibration;
+        if (state.calStepIdx + 1 < buttons.length) {
+          state.calStepIdx += 1;
+        }
+        renderCalibrationModal();
+      } catch (err) {
+        $("#calErrorMsg").textContent = err.message;
+        $("#calErrorMsg").classList.remove("hidden");
+      }
+    }
+
+    $("#btnCalCaptureStep").onclick = () => runCalStep(false);
+    $("#btnCalSkipStep").onclick = () => runCalStep(true);
+    $("#btnCalFinish").onclick = async () => {
+      try {
+        const snap = await apiPost("/api/calibration/finish", {});
+        $("#calibrationModal").classList.add("hidden");
+        loadSnapshotToUI(snap, false);
+        showToast("Calibración guardada para grabar macros", "ok");
+      } catch (err) {
+        $("#calErrorMsg").textContent = err.message;
+        $("#calErrorMsg").classList.remove("hidden");
+      }
+    };
+    $("#btnCalReset").onclick = async () => {
+      try {
+        const snap = await apiPost("/api/calibration/reset", {});
+        state.calibration = snap.calibration;
+        state.calIdleCaptured = false;
+        state.calStepIdx = 0;
+        $("#calErrorMsg").classList.add("hidden");
+        renderCalibrationModal();
+        syncMacroRecorderControls();
+        showToast("Calibración reiniciada", "info");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    };
+
+    $("#btnRecordMacro").onclick = async () => {
+      const active = !!(state.recording && state.recording.active);
+      if (active) {
+        try {
+          const res = await apiPost("/api/macro_record/stop", {});
+          state.recording = res.recording;
+          applyRecordingResultToDraft(res);
+        } catch (err) {
+          showToast(err.message, "err");
+        }
+        return;
+      }
+      const backBtn = state.selectedCtrl === "M2" ? 2 : 1;
+      try {
+        const recState = await apiPost("/api/macro_record/start", { back_btn: backBtn });
+        state.recording = recState;
+        syncMacroRecorderControls();
+        showToast(
+          `Grabando macro para M${backBtn} (máx. 30s)... Pulsa tus botones y luego «Detener grabación».`,
+          "info"
+        );
+      } catch (err) {
+        showToast(err.message, "err");
       }
     };
 
@@ -1358,7 +1743,195 @@
       }
     };
 
-    // Modals
+    // Backups & Modals
+    async function refreshBackupsModal() {
+      const host = $("#backupsList");
+      host.innerHTML = `<div class="empty-hint">Cargando respaldos...</div>`;
+      try {
+        const res = await apiGet("/api/backups");
+        const items = res.backups || [];
+        host.innerHTML = "";
+        if (!items.length) {
+          host.innerHTML = `<div class="empty-hint">Aún no hay respaldos guardados. Se crean automáticamente al leer el mando o antes de guardar en Flash.</div>`;
+          return;
+        }
+        items.forEach((item) => {
+          const row = document.createElement("div");
+          row.className = "backup-row";
+          const meta = document.createElement("div");
+          meta.className = "backup-meta";
+          const nameEl = document.createElement("div");
+          nameEl.className = "backup-name";
+          nameEl.textContent = item.name;
+          const subEl = document.createElement("div");
+          subEl.className = "backup-sub";
+          const kb = item.size >= 1024 ? `${(item.size / 1024).toFixed(1)} KB` : `${item.size} B`;
+          subEl.textContent = `${item.created_at} · ${kb}`;
+          meta.appendChild(nameEl);
+          meta.appendChild(subEl);
+
+          const btn = document.createElement("button");
+          btn.className = "btn btn-primary btn-sm";
+          btn.textContent = "Restaurar borrador";
+          btn.onclick = async () => {
+            try {
+              const snap = await apiPost("/api/restore_backup", { name: item.name });
+              $("#backupsModal").classList.add("hidden");
+              loadSnapshotToUI(snap, true);
+              showToast("Respaldo cargado como borrador. Pulsa Aplicar en RAM o Guardar en Flash.", "ok");
+            } catch (err) {
+              showToast(err.message, "err");
+            }
+          };
+
+          row.appendChild(meta);
+          row.appendChild(btn);
+          host.appendChild(row);
+        });
+      } catch (err) {
+        host.innerHTML = "";
+        const errEl = document.createElement("div");
+        errEl.className = "empty-hint";
+        errEl.textContent = err.message || "Error al listar respaldos";
+        host.appendChild(errEl);
+      }
+    }
+
+    $("#btnBackups").onclick = () => {
+      $("#backupsModal").classList.remove("hidden");
+      refreshBackupsModal();
+    };
+    $("#btnRefreshBackups").onclick = refreshBackupsModal;
+    $("#btnCloseBackupsModal").onclick = () => $("#backupsModal").classList.add("hidden");
+    $("#btnCloseBackupsFoot").onclick = () => $("#backupsModal").classList.add("hidden");
+
+    async function copyTextToClipboard(txt) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(txt);
+        return;
+      }
+      const ta = document.createElement("textarea");
+      ta.value = txt;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+
+    $("#btnCopyDiagnostics").onclick = async () => {
+      try {
+        const diag = await apiGet("/api/diagnostics");
+        await copyTextToClipboard(JSON.stringify(diag, null, 2));
+        showToast("Diagnóstico copiado al portapapeles", "ok");
+      } catch (err) {
+        showToast("No se pudo copiar el diagnóstico: " + err.message, "err");
+      }
+    };
+
+    let lastHidScanData = null;
+
+    async function refreshHidScanModal() {
+      const tbody = $("#hidScanTbody");
+      tbody.innerHTML = "";
+      const waitTr = document.createElement("tr");
+      const waitTd = document.createElement("td");
+      waitTd.colSpan = 9;
+      waitTd.className = "muted";
+      waitTd.textContent = "Escaneando interfaces HID...";
+      waitTr.appendChild(waitTd);
+      tbody.appendChild(waitTr);
+
+      const allFlag = $("#chkHidScanAll").checked ? "1" : "0";
+      const extraVid = ($("#hidExtraVidInput").value || "").trim();
+      const qs = new URLSearchParams({ all: allFlag });
+      if (extraVid) qs.set("vid", extraVid);
+      try {
+        const data = await apiGet(`/api/hid_scan?${qs.toString()}`);
+        lastHidScanData = data;
+        tbody.innerHTML = "";
+        const rows = data.interfaces || [];
+        if (!rows.length) {
+          const emptyTr = document.createElement("tr");
+          const emptyTd = document.createElement("td");
+          emptyTd.colSpan = 9;
+          emptyTd.className = "muted";
+          emptyTd.textContent = "No se encontraron interfaces HID con el filtro actual.";
+          emptyTr.appendChild(emptyTd);
+          tbody.appendChild(emptyTr);
+          return;
+        }
+        rows.forEach((item) => {
+          const tr = document.createElement("tr");
+          if (item.suspect) tr.className = "hid-row-suspect";
+
+          const addCell = (text, cls = "") => {
+            const td = document.createElement("td");
+            if (cls) td.className = cls;
+            td.textContent = text;
+            tr.appendChild(td);
+            return td;
+          };
+
+          const tdSus = document.createElement("td");
+          if (item.suspect) {
+            const pill = document.createElement("span");
+            pill.className = "hid-suspect-pill";
+            pill.textContent = "Sí";
+            tdSus.appendChild(pill);
+          } else {
+            tdSus.textContent = "-";
+          }
+          tr.appendChild(tdSus);
+
+          addCell(item.vid_hex || "-");
+          addCell(item.pid_hex || "-");
+          addCell(item.mi_label || "-");
+          addCell(item.product_name || "-");
+          addCell(item.usage_page_hex || "-");
+          addCell(item.usage_hex || "-");
+          const repTxt = [item.input_report_len, item.output_report_len, item.feature_report_len]
+            .map((v) => (v == null ? "-" : String(v)))
+            .join(" / ");
+          addCell(repTxt);
+          const tdPath = addCell(item.path || "-", "hid-path-cell");
+          tdPath.title = item.path || "";
+          tbody.appendChild(tr);
+        });
+      } catch (err) {
+        tbody.innerHTML = "";
+        const errTr = document.createElement("tr");
+        const errTd = document.createElement("td");
+        errTd.colSpan = 9;
+        errTd.className = "muted";
+        errTd.textContent = err.message || "Error escaneando HID";
+        errTr.appendChild(errTd);
+        tbody.appendChild(errTr);
+      }
+    }
+
+    $("#btnHidScan").onclick = () => {
+      $("#hidScanModal").classList.remove("hidden");
+      refreshHidScanModal();
+    };
+    $("#chkHidScanAll").onchange = refreshHidScanModal;
+    $("#btnRefreshHidScan").onclick = refreshHidScanModal;
+    $("#btnCloseHidScanModal").onclick = () => $("#hidScanModal").classList.add("hidden");
+    $("#btnCloseHidScanFoot").onclick = () => $("#hidScanModal").classList.add("hidden");
+    $("#btnCopyHidScanJson").onclick = async () => {
+      if (!lastHidScanData) {
+        showToast("Ejecuta un escaneo primero", "err");
+        return;
+      }
+      try {
+        await copyTextToClipboard(JSON.stringify(lastHidScanData, null, 2));
+        showToast("Tabla HID copiada en JSON", "ok");
+      } catch (err) {
+        showToast("No se pudo copiar JSON: " + err.message, "err");
+      }
+    };
+
     $("#btnCloseMacroModal").onclick = () => $("#macroModal").classList.add("hidden");
     $("#btnCancelMacroModal").onclick = () => $("#macroModal").classList.add("hidden");
     $("#btnFactoryReset").onclick = () => $("#factoryModal").classList.remove("hidden");
@@ -1381,7 +1954,12 @@
     };
 
     window.addEventListener("beforeunload", () => {
-      if (navigator.sendBeacon) navigator.sendBeacon("/api/bye", "{}");
+      if (navigator.sendBeacon) {
+        const blob = new Blob([JSON.stringify({ token: STUDIO_TOKEN })], {
+          type: "application/json",
+        });
+        navigator.sendBeacon("/api/bye", blob);
+      }
     });
   }
 

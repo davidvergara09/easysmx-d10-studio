@@ -5,7 +5,9 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass, field
-from typing import List, Optional
+import re
+import sys
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from .protocol import (
     CONFIG_USAGE,
@@ -32,9 +34,7 @@ INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 ERROR_IO_PENDING = 997
 WAIT_OBJECT_0 = 0
 
-setupapi = ctypes.windll.setupapi
-hid = ctypes.windll.hid
-kernel32 = ctypes.windll.kernel32
+_WIN32_LIBS: Optional[Tuple[Any, Any, Any]] = None
 
 
 class _GUID(ctypes.Structure):
@@ -95,96 +95,113 @@ class _OVERLAPPED(ctypes.Structure):
     ]
 
 
-hid.HidD_GetHidGuid.argtypes = [ctypes.POINTER(_GUID)]
-hid.HidD_GetPreparsedData.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_void_p)]
-hid.HidD_GetPreparsedData.restype = wintypes.BOOLEAN
-hid.HidD_FreePreparsedData.argtypes = [ctypes.c_void_p]
-hid.HidP_GetCaps.argtypes = [ctypes.c_void_p, ctypes.POINTER(_HIDP_CAPS)]
-hid.HidP_GetCaps.restype = ctypes.c_long
-hid.HidD_SetNumInputBuffers.argtypes = [wintypes.HANDLE, wintypes.ULONG]
-hid.HidD_SetNumInputBuffers.restype = wintypes.BOOLEAN
+def _load_win32() -> Tuple[Any, Any, Any]:
+    """Lazily load Win32 DLLs and bind ctypes prototypes (Windows only)."""
+    global _WIN32_LIBS
+    if _WIN32_LIBS is not None:
+        return _WIN32_LIBS
+    if sys.platform != "win32":
+        raise OSError("Solo Windows")
 
-setupapi.SetupDiGetClassDevsW.argtypes = [
-    ctypes.POINTER(_GUID),
-    wintypes.LPCWSTR,
-    wintypes.HWND,
-    wintypes.DWORD,
-]
-setupapi.SetupDiGetClassDevsW.restype = ctypes.c_void_p
-setupapi.SetupDiEnumDeviceInfo.argtypes = [
-    ctypes.c_void_p,
-    wintypes.DWORD,
-    ctypes.POINTER(_SP_DEVINFO_DATA),
-]
-setupapi.SetupDiEnumDeviceInfo.restype = wintypes.BOOL
-setupapi.SetupDiGetDeviceInstanceIdW.argtypes = [
-    ctypes.c_void_p,
-    ctypes.POINTER(_SP_DEVINFO_DATA),
-    wintypes.LPWSTR,
-    wintypes.DWORD,
-    ctypes.POINTER(wintypes.DWORD),
-]
-setupapi.SetupDiGetDeviceInstanceIdW.restype = wintypes.BOOL
-setupapi.SetupDiEnumDeviceInterfaces.argtypes = [
-    ctypes.c_void_p,
-    ctypes.c_void_p,
-    ctypes.POINTER(_GUID),
-    wintypes.DWORD,
-    ctypes.POINTER(_SP_DEVICE_INTERFACE_DATA),
-]
-setupapi.SetupDiEnumDeviceInterfaces.restype = wintypes.BOOL
-setupapi.SetupDiGetDeviceInterfaceDetailW.argtypes = [
-    ctypes.c_void_p,
-    ctypes.POINTER(_SP_DEVICE_INTERFACE_DATA),
-    ctypes.c_void_p,
-    wintypes.DWORD,
-    ctypes.POINTER(wintypes.DWORD),
-    ctypes.c_void_p,
-]
-setupapi.SetupDiGetDeviceInterfaceDetailW.restype = wintypes.BOOL
-setupapi.SetupDiDestroyDeviceInfoList.argtypes = [ctypes.c_void_p]
+    setupapi = ctypes.windll.setupapi
+    hid = ctypes.windll.hid
+    kernel32 = ctypes.windll.kernel32
 
-kernel32.CreateFileW.argtypes = [
-    wintypes.LPCWSTR,
-    wintypes.DWORD,
-    wintypes.DWORD,
-    ctypes.c_void_p,
-    wintypes.DWORD,
-    wintypes.DWORD,
-    wintypes.HANDLE,
-]
-kernel32.CreateFileW.restype = wintypes.HANDLE
-kernel32.ReadFile.argtypes = [
-    wintypes.HANDLE,
-    ctypes.c_void_p,
-    wintypes.DWORD,
-    ctypes.POINTER(wintypes.DWORD),
-    ctypes.POINTER(_OVERLAPPED),
-]
-kernel32.ReadFile.restype = wintypes.BOOL
-kernel32.WriteFile.argtypes = [
-    wintypes.HANDLE,
-    ctypes.c_void_p,
-    wintypes.DWORD,
-    ctypes.POINTER(wintypes.DWORD),
-    ctypes.POINTER(_OVERLAPPED),
-]
-kernel32.WriteFile.restype = wintypes.BOOL
-kernel32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
-kernel32.CreateEventW.restype = wintypes.HANDLE
-kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
-kernel32.WaitForSingleObject.restype = wintypes.DWORD
-kernel32.GetOverlappedResult.argtypes = [
-    wintypes.HANDLE,
-    ctypes.POINTER(_OVERLAPPED),
-    ctypes.POINTER(wintypes.DWORD),
-    wintypes.BOOL,
-]
-kernel32.GetOverlappedResult.restype = wintypes.BOOL
-kernel32.CancelIo.argtypes = [wintypes.HANDLE]
-kernel32.CancelIoEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
-kernel32.CancelIoEx.restype = wintypes.BOOL
-kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    hid.HidD_GetHidGuid.argtypes = [ctypes.POINTER(_GUID)]
+    hid.HidD_GetPreparsedData.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_void_p)]
+    hid.HidD_GetPreparsedData.restype = wintypes.BOOLEAN
+    hid.HidD_FreePreparsedData.argtypes = [ctypes.c_void_p]
+    hid.HidP_GetCaps.argtypes = [ctypes.c_void_p, ctypes.POINTER(_HIDP_CAPS)]
+    hid.HidP_GetCaps.restype = ctypes.c_long
+    hid.HidD_SetNumInputBuffers.argtypes = [wintypes.HANDLE, wintypes.ULONG]
+    hid.HidD_SetNumInputBuffers.restype = wintypes.BOOLEAN
+    hid.HidD_GetProductString.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.ULONG]
+    hid.HidD_GetProductString.restype = wintypes.BOOLEAN
+
+    setupapi.SetupDiGetClassDevsW.argtypes = [
+        ctypes.POINTER(_GUID),
+        wintypes.LPCWSTR,
+        wintypes.HWND,
+        wintypes.DWORD,
+    ]
+    setupapi.SetupDiGetClassDevsW.restype = ctypes.c_void_p
+    setupapi.SetupDiEnumDeviceInfo.argtypes = [
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(_SP_DEVINFO_DATA),
+    ]
+    setupapi.SetupDiEnumDeviceInfo.restype = wintypes.BOOL
+    setupapi.SetupDiGetDeviceInstanceIdW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_SP_DEVINFO_DATA),
+        wintypes.LPWSTR,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    setupapi.SetupDiGetDeviceInstanceIdW.restype = wintypes.BOOL
+    setupapi.SetupDiEnumDeviceInterfaces.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.POINTER(_GUID),
+        wintypes.DWORD,
+        ctypes.POINTER(_SP_DEVICE_INTERFACE_DATA),
+    ]
+    setupapi.SetupDiEnumDeviceInterfaces.restype = wintypes.BOOL
+    setupapi.SetupDiGetDeviceInterfaceDetailW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_SP_DEVICE_INTERFACE_DATA),
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        ctypes.c_void_p,
+    ]
+    setupapi.SetupDiGetDeviceInterfaceDetailW.restype = wintypes.BOOL
+    setupapi.SetupDiDestroyDeviceInfoList.argtypes = [ctypes.c_void_p]
+
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.ReadFile.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        ctypes.POINTER(_OVERLAPPED),
+    ]
+    kernel32.ReadFile.restype = wintypes.BOOL
+    kernel32.WriteFile.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        ctypes.POINTER(_OVERLAPPED),
+    ]
+    kernel32.WriteFile.restype = wintypes.BOOL
+    kernel32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel32.CreateEventW.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.GetOverlappedResult.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(_OVERLAPPED),
+        ctypes.POINTER(wintypes.DWORD),
+        wintypes.BOOL,
+    ]
+    kernel32.GetOverlappedResult.restype = wintypes.BOOL
+    kernel32.CancelIo.argtypes = [wintypes.HANDLE]
+    kernel32.CancelIoEx.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+    kernel32.CancelIoEx.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    _WIN32_LIBS = (setupapi, hid, kernel32)
+    return _WIN32_LIBS
 
 _DISCONNECT_WIN_ERRORS = {
     2,     # ERROR_FILE_NOT_FOUND
@@ -212,6 +229,9 @@ def find_mi02_path(
     pid: int = DINPUT_PID,
 ) -> Optional[str]:
     """Find the EasySMX D10 vendor configuration HID interface (MI_02, 0xFFA0)."""
+    if sys.platform != "win32":
+        return None
+    setupapi, hid, kernel32 = _load_win32()
     needle = f"vid_{vid:04x}&pid_{pid:04x}"
     g = _GUID()
     hid.HidD_GetHidGuid(ctypes.byref(g))
@@ -281,6 +301,9 @@ def find_mi02_path(
 
 def scan_usb_controller_instances() -> List[str]:
     """List present USB device instances matching D10 D-Input or X-Input VID/PID."""
+    if sys.platform != "win32":
+        return []
+    setupapi, _hid, _kernel32 = _load_win32()
     dinput_needle = f"vid_{DINPUT_VID:04x}&pid_{DINPUT_PID:04x}"
     xinput_needle = f"vid_{XINPUT_VID:04x}&pid_{XINPUT_PID:04x}"
     found: List[str] = []
@@ -308,6 +331,8 @@ def scan_usb_controller_instances() -> List[str]:
 
 def scan_connection_state() -> DevicePresence:
     """Detect D10 USB mode: D-Input (with MI_02), X-Input, or disconnected."""
+    if sys.platform != "win32":
+        return DevicePresence(mode="disconnected")
     mi02 = find_mi02_path()
     instances = scan_usb_controller_instances()
     if mi02:
@@ -322,10 +347,213 @@ def scan_connection_state() -> DevicePresence:
     return DevicePresence(mode="disconnected", usb_instances=instances)
 
 
+DEFAULT_DIAG_VIDS: Tuple[int, ...] = (DINPUT_VID, XINPUT_VID)
+_RE_VID = re.compile(r"vid[_&](?:[0-9a-f]{4})?([0-9a-f]{4})", re.IGNORECASE)
+_RE_PID = re.compile(r"pid[_&]([0-9a-f]{4})", re.IGNORECASE)
+_RE_MI = re.compile(r"mi_([0-9a-f]{2})", re.IGNORECASE)
+
+
+def parse_hid_path_ids(path: str) -> Tuple[Optional[int], Optional[int], Optional[int]]:
+    """Extract (vid, pid, mi) integers from a Windows HID device interface path."""
+    m_vid = _RE_VID.search(path)
+    m_pid = _RE_PID.search(path)
+    m_mi = _RE_MI.search(path)
+    vid = int(m_vid.group(1), 16) if m_vid else None
+    pid = int(m_pid.group(1), 16) if m_pid else None
+    mi = int(m_mi.group(1), 16) if m_mi else None
+    return vid, pid, mi
+
+
+def shorten_hid_path(path: str) -> str:
+    """Trim leading device namespace prefix and trailing GUID class suffix from HID path."""
+    trimmed = path.strip()
+    if trimmed.startswith("\\\\?\\"):
+        trimmed = trimmed[4:]
+    hash_guid_idx = trimmed.rfind("#{")
+    if hash_guid_idx > 0 and trimmed.endswith("}"):
+        trimmed = trimmed[:hash_guid_idx]
+    return trimmed
+
+
+def is_suspect_hid_interface(
+    vid: Optional[int],
+    pid: Optional[int],
+    path: str,
+    product_name: Optional[str] = None,
+) -> bool:
+    """Flag interfaces matching D10/Xbox VIDs or mentioning EasySMX / D10."""
+    if vid in DEFAULT_DIAG_VIDS or (vid == DINPUT_VID and pid == DINPUT_PID) or (vid == XINPUT_VID and pid == XINPUT_PID):
+        return True
+    haystack = f"{path} {product_name or ''}".lower()
+    return ("easysmx" in haystack) or ("d10" in haystack)
+
+
+def normalize_and_sort_hid_entries(entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Return stably sorted HID interface records (suspect first, then VID/PID/MI/Usage/path)."""
+    return sorted(
+        entries,
+        key=lambda e: (
+            0 if e.get("suspect") else 1,
+            e["vid"] if e.get("vid") is not None else 0x10000,
+            e["pid"] if e.get("pid") is not None else 0x10000,
+            e["mi"] if e.get("mi") is not None else 0x100,
+            e["usage_page"] if e.get("usage_page") is not None else 0x10000,
+            e["usage"] if e.get("usage") is not None else 0x10000,
+            str(e.get("path") or ""),
+        ),
+    )
+
+
+def _normalize_vid_filter(vid_filter: Optional[Any]) -> Set[int]:
+    allowed: Set[int] = set(DEFAULT_DIAG_VIDS)
+    if vid_filter is None:
+        return allowed
+    if isinstance(vid_filter, int) and not isinstance(vid_filter, bool):
+        allowed.add(vid_filter & 0xFFFF)
+        return allowed
+    if isinstance(vid_filter, Iterable) and not isinstance(vid_filter, (str, bytes)):
+        for item in vid_filter:
+            if isinstance(item, int) and not isinstance(item, bool):
+                allowed.add(item & 0xFFFF)
+        return allowed
+    raise ValueError(f"vid_filter inválido: {vid_filter!r}")
+
+
+def _query_hid_readonly_caps(
+    hid: Any, kernel32: Any, path: str
+) -> Tuple[Optional[str], Optional[int], Optional[int], Optional[int], Optional[int], Optional[int]]:
+    """Open HID path with dwDesiredAccess=0 ONLY (never GENERIC_WRITE) to inspect caps/product."""
+    h = kernel32.CreateFileW(
+        path,
+        0,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+        None,
+        OPEN_EXISTING,
+        0,
+        None,
+    )
+    if h == INVALID_HANDLE_VALUE:
+        return None, None, None, None, None, None
+    try:
+        product_name: Optional[str] = None
+        prod_buf = ctypes.create_unicode_buffer(128)
+        if hid.HidD_GetProductString(h, prod_buf, ctypes.sizeof(prod_buf)):
+            val = prod_buf.value.strip()
+            if val:
+                product_name = val
+
+        usage_page: Optional[int] = None
+        usage: Optional[int] = None
+        in_len: Optional[int] = None
+        out_len: Optional[int] = None
+        feat_len: Optional[int] = None
+        ppd = ctypes.c_void_p()
+        if hid.HidD_GetPreparsedData(h, ctypes.byref(ppd)):
+            try:
+                caps = _HIDP_CAPS()
+                hid.HidP_GetCaps(ppd, ctypes.byref(caps))
+                usage_page = int(caps.UsagePage)
+                usage = int(caps.Usage)
+                in_len = int(caps.InputReportByteLength)
+                out_len = int(caps.OutputReportByteLength)
+                feat_len = int(caps.FeatureReportByteLength)
+            finally:
+                hid.HidD_FreePreparsedData(ppd)
+        return product_name, usage_page, usage, in_len, out_len, feat_len
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def _read_interface_path(buf: Any) -> str:
+    """Read Windows UTF-16LE DevicePath string from SP_DEVICE_INTERFACE_DETAIL_DATA_W."""
+    return ctypes.wstring_at(ctypes.addressof(buf) + 4)
+
+
+def enumerate_hid_interfaces(
+    vid_filter: Optional[Any] = None,
+    include_all: bool = False,
+) -> List[Dict[str, Any]]:
+    """Read-only SetupAPI HID interface scan (dwDesiredAccess=0, zero writes)."""
+    if sys.platform != "win32":
+        return []
+    allowed_vids = None if include_all else _normalize_vid_filter(vid_filter)
+    setupapi, hid, kernel32 = _load_win32()
+    g = _GUID()
+    hid.HidD_GetHidGuid(ctypes.byref(g))
+    devs = setupapi.SetupDiGetClassDevsW(
+        ctypes.byref(g), None, None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE
+    )
+    if not devs or devs == INVALID_HANDLE_VALUE:
+        return []
+
+    results: List[Dict[str, Any]] = []
+    try:
+        idx = 0
+        detail_cb_size = 8 if ctypes.sizeof(ctypes.c_void_p) == 8 else 6
+        while True:
+            ifdata = _SP_DEVICE_INTERFACE_DATA()
+            ifdata.cbSize = ctypes.sizeof(ifdata)
+            if not setupapi.SetupDiEnumDeviceInterfaces(
+                devs, None, ctypes.byref(g), idx, ctypes.byref(ifdata)
+            ):
+                break
+            idx += 1
+            req = wintypes.DWORD(0)
+            setupapi.SetupDiGetDeviceInterfaceDetailW(
+                devs, ctypes.byref(ifdata), None, 0, ctypes.byref(req), None
+            )
+            if req.value == 0:
+                continue
+            buf = ctypes.create_string_buffer(req.value)
+            ctypes.cast(buf, ctypes.POINTER(wintypes.DWORD))[0] = detail_cb_size
+            if not setupapi.SetupDiGetDeviceInterfaceDetailW(
+                devs, ctypes.byref(ifdata), buf, req.value, None, None
+            ):
+                continue
+            raw_path = _read_interface_path(buf)
+            vid, pid, mi = parse_hid_path_ids(raw_path)
+            if allowed_vids is not None and (vid not in allowed_vids):
+                continue
+
+            product_name, usage_page, usage, in_len, out_len, feat_len = _query_hid_readonly_caps(
+                hid, kernel32, raw_path
+            )
+            short_path = shorten_hid_path(raw_path)
+            results.append(
+                {
+                    "vid": vid,
+                    "vid_hex": f"0x{vid:04X}" if vid is not None else None,
+                    "pid": pid,
+                    "pid_hex": f"0x{pid:04X}" if pid is not None else None,
+                    "mi": mi,
+                    "mi_label": f"MI_{mi:02X}" if mi is not None else None,
+                    "path": short_path,
+                    "product_name": product_name,
+                    "usage_page": usage_page,
+                    "usage_page_hex": f"0x{usage_page:04X}" if usage_page is not None else None,
+                    "usage": usage,
+                    "usage_hex": f"0x{usage:04X}" if usage is not None else None,
+                    "input_report_len": in_len,
+                    "output_report_len": out_len,
+                    "feature_report_len": feat_len,
+                    "suspect": is_suspect_hid_interface(vid, pid, short_path, product_name),
+                }
+            )
+    finally:
+        setupapi.SetupDiDestroyDeviceInfoList(devs)
+
+    return normalize_and_sort_hid_entries(results)
+
+
 class Win32HidTransport:
     """Overlapped Win32 HID transport for EasySMX D10 MI_02."""
 
     def __init__(self, path: str) -> None:
+        if sys.platform != "win32":
+            raise OSError("Solo Windows")
+        _setupapi, hid, kernel32 = _load_win32()
+        self._kernel32 = kernel32
+        self._hid = hid
         self.path = path
         self.handle = kernel32.CreateFileW(
             path,
@@ -356,6 +584,7 @@ class Win32HidTransport:
 
     def _cancel_overlapped(self, ov: _OVERLAPPED, transferred: wintypes.DWORD) -> None:
         """Cancel pending I/O and wait until the driver finishes touching OVERLAPPED/buffer."""
+        kernel32 = self._kernel32
         try:
             kernel32.CancelIoEx(self.handle, ctypes.byref(ov))
         except Exception:
@@ -365,6 +594,7 @@ class Win32HidTransport:
     def write_report(self, packet64: bytes) -> None:
         if self._closed or self._broken:
             raise DeviceDisconnectedError("Transporte HID cerrado o desconectado")
+        kernel32 = self._kernel32
         assert_packet_safe(packet64)
         padded = bytes(packet64).ljust(REPORT_SIZE, b"\x00")[:REPORT_SIZE]
         buf = ctypes.create_string_buffer(padded, REPORT_SIZE)
@@ -399,6 +629,7 @@ class Win32HidTransport:
     def read_report(self, timeout_ms: int = 40) -> Optional[bytes]:
         if self._closed or self._broken:
             raise DeviceDisconnectedError("Transporte HID cerrado o desconectado")
+        kernel32 = self._kernel32
         buf = ctypes.create_string_buffer(REPORT_SIZE)
         ov = _OVERLAPPED()
         ev = kernel32.CreateEventW(None, True, False, None)
@@ -440,6 +671,7 @@ class Win32HidTransport:
 
     def close(self) -> None:
         if not self._closed and self.handle != INVALID_HANDLE_VALUE:
+            kernel32 = self._kernel32
             self._closed = True
             try:
                 kernel32.CancelIoEx(self.handle, None)

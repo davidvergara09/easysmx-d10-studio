@@ -20,6 +20,8 @@ dist/
 *.fw
 *.hex
 *.zip
+*.rar
+*.7z
 
 # Logs, temporary captures & personal profiles
 *.log

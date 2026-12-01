@@ -31,7 +31,7 @@
 | **Back Paddles (`M1` / `M2`) & Remaps** | Map standard face/shoulder/stick/d-pad buttons, create **simultaneous button combos**, or record **multi-step timed macros** (per-step hold & delay in ms, Hold or Toggle trigger mode). |
 | **Firmware-Calibrated RGB Studio** | Live preview calibrated to the D10 hardware's 10 ms SPI engine (`0x135c8` / `0x13a34`):<br>• **Solid (`Fijo`):** Uniform custom color across all 14 LEDs.<br>• **Breathing (`Respiración`):** Smooth linear pulse (`6.0s` at `0%` → `2.0s` at `100%`).<br>• **Rainbow (`Arcoíris`):** Whole-controller uniform solid cycle across 6 RGB vertices (`18.0s` at `0%` → `6.0s` at `100%`).<br>• **Waterfall (`Cascada`):** Mirrored 7-step symmetric rainbow wave (`13.2s` at `0%` → `1.2s` at `100%`). |
 | **TMR Sticks & Hall Triggers** | Inner deadzones, outer limits, interactive 2-point response curves (`P1` / `P2`), independent X/Y inversion, live stick ring telemetry overlay, and quick **Linear / FPS** presets. |
-| **Vibration, Turbo & 6-Axis IMU** | Independent Left/Right rumble sliders with instant RAM test, per-button Turbo mode (`Hold` / `Auto`) & rate (`1–30 Hz`), plus real-time `AX..GZ` bars and calibrated tilt horizon bubble. |
+| **Vibration, Turbo & 6-Axis IMU** | Independent Left/Right rumble sliders with instant RAM test, per-button Turbo mode (`Hold` / `Auto`) & rate (`1–50 Hz`), plus real-time `AX..GZ` bars and calibrated tilt horizon bubble. |
 | **Profiles & Hot-Plug Mode Switching** | **Apply to RAM** (live testing), **Save to Flash** (persists in wired, wireless, and **X-Input** modes), JSON Export/Import, Factory Reset, and automatic **X-Input ↔ D-Input** reconnect preserving unsaved edits. |
 
 ---
@@ -90,6 +90,22 @@ python -m unittest discover -s tests -v
 
 ---
 
+## Try It Without a Controller (Demo Mode)
+
+Launch the full UI with simulated ~60 Hz telemetry, in-memory RAM/Flash state and throwaway temp folders (no real HID device is touched):
+
+```powershell
+python -m d10_configurator.main --demo
+```
+
+To exercise the automatic RAM *rollback* path, simulate a communication failure on write packet `N`:
+
+```powershell
+python -m d10_configurator.main --demo --demo-fail-after 15
+```
+
+---
+
 ## Building a Standalone `.exe` (Optional)
 
 If you want to distribute a portable Windows executable via GitHub Releases so users do not need Python installed:
@@ -100,7 +116,7 @@ python -m PyInstaller --noconfirm --onefile --windowed --name "EasySMX D10 Studi
 ```
 
 The resulting binary will be created at `dist/EasySMX D10 Studio.exe`.
-Pushing a version tag (`git tag v1.0.0 && git push origin v1.0.0`) also runs the [Release workflow](.github/workflows/release.yml) to build and publish the `.zip` automatically on GitHub.
+Pushing a version tag (`git tag v1.1.0 && git push origin v1.1.0`, matching `__version__` in `d10_configurator/__init__.py`) also runs the [Release workflow](.github/workflows/release.yml) to build and publish the `.zip` automatically on GitHub.
 
 ---
 
@@ -111,12 +127,16 @@ easysmx-d10-studio/
 ├── EasySMX D10 Configurator.bat     # Windows launcher (pythonw / python)
 ├── requirements.txt                 # Python dependency (Pillow)
 ├── d10_configurator/
-│   ├── main.py                      # Entry point (--tk flag support)
+│   ├── __init__.py                  # Single source of truth for the app version
+│   ├── main.py                      # Entry point (--tk / --demo flags)
 │   ├── desktop.py                   # Edge App shell launcher + Tkinter fallback
 │   ├── server.py                    # Local HTTP/1.1 API server & state manager
 │   ├── session.py                   # Thread-safe MI_02 lifecycle, 500Hz telemetry & hot-plug
 │   ├── hid_win32.py                 # Pure ctypes Win32 SetupAPI/HID transport + OTA block
 │   ├── protocol.py                  # D10 binary codecs, encoders/decoders & SafetyError guard
+│   ├── verify.py                    # Post-write RAM readback verification before Flash commits
+│   ├── recorder.py                  # Button calibration & live macro recorder from telemetry
+│   ├── demo.py                      # Simulated D10 transport for --demo mode and tests
 │   ├── artwork.py                   # Pillow/Tkinter controller renderer & calibrated LED math
 │   ├── widgets.py                   # Tkinter fallback custom widgets & IMU visualizer
 │   ├── ui.py                        # Classic Tkinter UI fallback
@@ -124,7 +144,10 @@ easysmx-d10-studio/
 └── tests/
     ├── test_protocol.py             # Wire layout, OTA block, encoders/decoders & RGB math
     ├── test_server.py               # HTTP API state/draft/flash roundtrip tests
-    └── test_session.py              # X-Input <-> D-Input hot-plug & reconnect tests
+    ├── test_session.py              # X-Input <-> D-Input hot-plug & reconnect tests
+    ├── test_verify.py               # RAM readback verification & Flash guard
+    ├── test_recorder.py             # Calibration & macro recorder
+    └── test_demo.py                 # End-to-end demo-mode flows
 ```
 
 ---

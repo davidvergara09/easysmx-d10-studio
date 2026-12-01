@@ -9,7 +9,7 @@ on:
       tag:
         description: "Release tag name (when run manually)"
         required: true
-        default: "v1.0.0"
+        default: "v1.1.0"
 
 permissions:
   contents: write
@@ -30,6 +30,16 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller
 
+      - name: Verify tag matches package version
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.ref_name }}" -like "v*") { "${{ github.ref_name }}" } else { "${{ github.event.inputs.tag }}" }
+          $pkg = python -c "import d10_configurator; print(d10_configurator.__version__)"
+          if ($tag -ne "v$pkg") {
+            Write-Error "Tag '$tag' does not match d10_configurator.__version__ 'v$pkg'. Bump __init__.py before tagging."
+            exit 1
+          }
+
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
@@ -45,7 +55,7 @@ jobs:
         shell: pwsh
         run: |
           $tag = if ("${{ github.ref_name }}" -like "v*") { "${{ github.ref_name }}" } else { "${{ github.event.inputs.tag }}" }
-          if (-not $tag) { $tag = "v1.0.0" }
+          if (-not $tag) { throw "Missing release tag" }
           New-Item -ItemType Directory -Force -Path release_stage | Out-Null
           Copy-Item "dist/EasySMX D10 Studio.exe" release_stage/
           Copy-Item "README.md", "LICENSE" release_stage/

@@ -10,8 +10,11 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 import json
+import logging
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Protocol, Sequence, Tuple
+
+_logger = logging.getLogger("easysmx_d10")
 
 
 # USB Identifiers
@@ -60,6 +63,30 @@ CMD_READ_FEATURES = 134    # 0x86
 # Hard-blocked OTA / Bootloader signature (`buf[0]==5, buf[2]==0x53, buf[3]==0x11`)
 FORBIDDEN_OTA_CMD = 0x53
 FORBIDDEN_OTA_SUB = 0x11
+
+# Explicit command whitelist derived from active D10Client read/write operations
+ALLOWED_COMMANDS: frozenset[int] = frozenset(
+    {
+        CMD_STATUS,
+        CMD_HW_INFO,
+        CMD_READ_RGB,
+        CMD_READ_ALL_CFG,
+        CMD_READ_REMAPS,
+        CMD_READ_MACROS,
+        CMD_SET_RGB_COLOR,
+        CMD_SET_RGB_MODE,
+        CMD_SET_REMAP,
+        CMD_SET_MACRO,
+        CMD_SET_RUMBLE,
+        CMD_SET_TURBO,
+        CMD_SET_TRIGGER_BOUNDS,
+        CMD_SET_TRIGGER_CURVE,
+        CMD_SET_STICK_ADV,
+        CMD_TEST_RUMBLE,
+        CMD_SAVE_FLASH,
+        CMD_FACTORY_RESET,
+    }
+)
 
 # Remap slot byte order in cmd 80 readback
 MULTI_NO_SUBARG_CMDS = {CMD_READ_RGB, CMD_READ_REMAPS}
@@ -169,12 +196,32 @@ def btn_short(code: int) -> str:
 
 
 def assert_packet_safe(pkt: bytes) -> None:
-    """Block any attempt to send the firmware OTA / bootloader packet."""
+    """Enforce strict packet framing, OTA block, and ALLOWED_COMMANDS whitelist."""
     if len(pkt) < 4:
         raise SafetyError("Paquete demasiado corto.")
     if pkt[0] == REPORT_ID_OUT and pkt[2] == FORBIDDEN_OTA_CMD and pkt[3] == FORBIDDEN_OTA_SUB:
         raise SafetyError(
             "BLOQUEO DE SEGURIDAD: Paquete OTA/Bootloader (0x53 0x11) prohibido."
+        )
+    if pkt[0] != REPORT_ID_OUT:
+        raise SafetyError(
+            f"BLOQUEO DE SEGURIDAD: Report ID inválido (0x{pkt[0]:02X} != 0x{REPORT_ID_OUT:02X})."
+        )
+    if len(pkt) != REPORT_SIZE:
+        raise SafetyError(
+            f"BLOQUEO DE SEGURIDAD: Tamaño de frame inválido ({len(pkt)} != {REPORT_SIZE})."
+        )
+    frame_len = pkt[1]
+    if frame_len < 3 or frame_len > REPORT_SIZE - 1:
+        raise SafetyError(f"BLOQUEO DE SEGURIDAD: frame_len inválido ({frame_len}).")
+    if any(b != 0 for b in pkt[frame_len + 1 :]):
+        raise SafetyError(
+            "BLOQUEO DE SEGURIDAD: Bytes fuera de frame_len deben estar en cero."
+        )
+    cmd = pkt[2]
+    if cmd not in ALLOWED_COMMANDS:
+        raise SafetyError(
+            f"BLOQUEO DE SEGURIDAD: Comando 0x{cmd:02X} no está en la lista blanca."
         )
 
 
@@ -386,6 +433,8 @@ class ControllerProfile:
                 }
                 for k, t in self.turbos.items()
             },
+            "stick_swap_mode": int(self.stick_swap_mode),
+            "gyro_raw": [int(b) for b in self.gyro_raw],
         }
         return json.dumps(data, indent=2, ensure_ascii=False)
 
@@ -483,6 +532,17 @@ class ControllerProfile:
                         mode=clamp_int(t.get("mode", 2), 0, 2),
                         rate_hz=clamp_int(t.get("rate_hz", 12), 1, 50),
                     )
+        if "stick_swap_mode" in raw:
+            # Firmware RAM offset 8753: only 0 observed in captures; 0..1 assumed for L/R swap.
+            # Write command is not implemented in D10Client until verified (read-only).
+            prof.stick_swap_mode = clamp_int(raw.get("stick_swap_mode", 0), 0, 1)
+        gyro_raw = raw.get("gyro_raw")
+        if isinstance(gyro_raw, list):
+            parsed_gyro: List[int] = []
+            for item in gyro_raw[:32]:
+                if isinstance(item, int) and not isinstance(item, bool):
+                    parsed_gyro.append(clamp_int(item, 0, 255))
+            prof.gyro_raw = tuple(parsed_gyro)
         return prof
 
 
@@ -892,12 +952,33 @@ class D10Client:
         timeout_s: float = 0.8,
         retries: int = 2,
     ) -> bytes:
+        if (int(cmd) & 0xFF) == CMD_FACTORY_RESET:
+            raise SafetyError(
+                "BLOQUEO DE SEGURIDAD: CMD_FACTORY_RESET solo puede invocarse desde D10Client.factory_reset()."
+            )
+        return self._xfer(
+            cmd,
+            args=args,
+            expect_multi=expect_multi,
+            timeout_s=timeout_s,
+            retries=retries,
+        )
+
+    def _xfer(
+        self,
+        cmd: int,
+        args: Sequence[int] = (),
+        expect_multi: bool = False,
+        timeout_s: float = 0.8,
+        retries: int = 2,
+    ) -> bytes:
         import time
 
         last_err: Optional[Exception] = None
         for _ in range(retries):
             seq = self.next_seq()
             pkt = build_tx_packet(cmd, args, seq=seq)
+            _logger.info("HID TX cmd=0x%02X len=%d seq=%d", int(cmd) & 0xFF, pkt[1], seq)
             self.transport.drain()
             self.transport.write_report(pkt)
 
@@ -940,6 +1021,7 @@ class D10Client:
                     return b"".join(chunks[i] for i in range(1, tot + 1) if i in chunks)
 
             last_err = TimeoutError(f"Sin respuesta para comando 0x{cmd:02X}")
+            _logger.warning("Timeout HID cmd=0x%02X len=%d seq=%d", int(cmd) & 0xFF, pkt[1], seq)
         assert last_err is not None
         raise last_err
 
@@ -1041,4 +1123,4 @@ class D10Client:
 
     def factory_reset(self) -> None:
         """Restore controller settings to factory defaults."""
-        self.xfer(CMD_FACTORY_RESET, [0x00], expect_multi=False, timeout_s=1.5)
+        self._xfer(CMD_FACTORY_RESET, [0x00], expect_multi=False, timeout_s=1.5)

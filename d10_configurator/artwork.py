@@ -4,10 +4,21 @@ from __future__ import annotations
 
 import colorsys
 import math
-import tkinter as tk
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageTk
+try:
+    import tkinter as tk
+except ImportError:
+    tk = None  # type: ignore[assignment]
+
+try:
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageTk
+    HAS_PILLOW = True
+except ImportError:
+    Image = ImageChops = ImageDraw = ImageFilter = ImageFont = ImageTk = None  # type: ignore[assignment]
+    HAS_PILLOW = False
+
+HAS_GUI_ARTWORK = tk is not None and HAS_PILLOW
 
 from .protocol import RgbConfig, TelemetrySample, clamp_int
 
@@ -615,16 +626,18 @@ def _get_assets() -> _D10ArtAssets:
     return _SHARED_ASSETS
 
 
-class D10ControllerPreview(tk.Canvas):
+class D10ControllerPreview(tk.Canvas if tk is not None else object):  # type: ignore[misc]
     """Interactive supersampled EasySMX D10 controller preview (RGB + live input + M1/M2 callouts)."""
 
     def __init__(
         self,
-        master: tk.Widget,
+        master: Any,
         on_select_control: Optional[Callable[[str], None]] = None,
         on_hover_control: Optional[Callable[[Optional[str]], None]] = None,
         **kwargs: Any,
     ) -> None:
+        if tk is None or not HAS_PILLOW:
+            raise RuntimeError("Se requieren Tkinter y Pillow para la vista previa gráfica.")
         super().__init__(
             master,
             width=PREVIEW_W,
