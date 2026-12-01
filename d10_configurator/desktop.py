@@ -34,17 +34,130 @@ _EDGE_DISABLED_FEATURES = (
 )
 
 
+def default_edge_profile_dir(demo: bool = False) -> Path:
+    """Persistent Edge --app profile (keeps window size/position between launches)."""
+    name = "EdgeProfileDemo" if demo else "EdgeProfile"
+    local = os.environ.get("LOCALAPPDATA", "").strip()
+    if local:
+        return Path(local) / "EasySMX D10 Studio" / name
+    return Path.home() / ".easysmx_d10_studio" / name
+
+
 def _prepare_edge_profile(profile_dir: Path) -> None:
-    """Pre-seed Edge profile flags so Windows MSA auto-signin/sync prompts never pop up."""
+    """Pre-seed Edge profile flags so Windows MSA auto-signin/sync prompts never pop up.
+
+    Existing Preferences are merged, not overwritten, so Edge keeps the saved window
+    placement of the app window across launches.
+    """
     profile_dir.mkdir(parents=True, exist_ok=True)
-    (profile_dir / "First Run").write_text("", encoding="utf-8")
+    first_run = profile_dir / "First Run"
+    if not first_run.exists():
+        first_run.write_text("", encoding="utf-8")
     default_dir = profile_dir / "Default"
     default_dir.mkdir(parents=True, exist_ok=True)
-    prefs = {
-        "signin": {"allowed": False, "allowed_on_next_startup": False},
-        "browser": {"has_seen_welcome_page": True, "check_default_browser": False},
-    }
-    (default_dir / "Preferences").write_text(json.dumps(prefs), encoding="utf-8")
+    prefs_path = default_dir / "Preferences"
+    prefs: Dict[str, Any] = {}
+    if prefs_path.is_file():
+        try:
+            loaded = json.loads(prefs_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                prefs = loaded
+        except (OSError, ValueError):
+            prefs = {}
+    signin = prefs.get("signin") if isinstance(prefs.get("signin"), dict) else {}
+    signin.update({"allowed": False, "allowed_on_next_startup": False})
+    prefs["signin"] = signin
+    browser = prefs.get("browser") if isinstance(prefs.get("browser"), dict) else {}
+    browser.update({"has_seen_welcome_page": True, "check_default_browser": False})
+    prefs["browser"] = browser
+    prefs_path.write_text(json.dumps(prefs), encoding="utf-8")
+
+
+LEGACY_TEMP_PROFILE_PREFIX = "easysmx_d10_studio_"
+
+
+def cleanup_legacy_temp_profiles(temp_root: Optional[Path] = None) -> int:
+    """Remove leftover per-launch Edge profiles that versions <= 1.1.0 created in %TEMP%."""
+    root = Path(temp_root) if temp_root is not None else Path(tempfile.gettempdir())
+    removed = 0
+    try:
+        candidates = list(root.iterdir())
+    except OSError:
+        return 0
+    for entry in candidates:
+        if (
+            entry.name.startswith(LEGACY_TEMP_PROFILE_PREFIX)
+            and entry.is_dir()
+            and not entry.is_symlink()
+        ):
+            shutil.rmtree(entry, ignore_errors=True)
+            if not entry.exists():
+                removed += 1
+    return removed
+
+
+SINGLE_INSTANCE_MUTEX = "Local\\EasySMX_D10_Studio_SingleInstance"
+APP_WINDOW_TITLE = "EasySMX D10 Studio"
+_ERROR_ALREADY_EXISTS = 183
+
+
+class SingleInstanceLock:
+    """Named Win32 mutex so two Studio instances never fight over the MI_02 HID handle."""
+
+    def __init__(self, name: str = SINGLE_INSTANCE_MUTEX) -> None:
+        self.name = name
+        self._handle: Optional[int] = None
+        self._kernel32: Any = None
+
+    def acquire(self) -> bool:
+        if os.name != "nt":
+            return True
+        import ctypes
+        from ctypes import wintypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+        k32.CreateMutexW.restype = wintypes.HANDLE
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = k32.CreateMutexW(None, False, self.name)
+        err = ctypes.get_last_error()
+        if not handle:
+            return True  # Cannot create the mutex: do not block the user from starting.
+        if err == _ERROR_ALREADY_EXISTS:
+            k32.CloseHandle(handle)
+            return False
+        self._handle = handle
+        self._kernel32 = k32
+        return True
+
+    def release(self) -> None:
+        if self._handle and self._kernel32 is not None:
+            self._kernel32.CloseHandle(self._handle)
+        self._handle = None
+
+
+def _focus_existing_window_or_notify() -> None:
+    """Bring the running Studio window to the front, or explain why nothing opened."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        hwnd = user32.FindWindowW(None, APP_WINDOW_TITLE)
+        if hwnd:
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            user32.SetForegroundWindow(hwnd)
+            return
+        user32.MessageBoxW(
+            None,
+            "EasySMX D10 Studio ya se está ejecutando.\n"
+            "Cierra la otra ventana antes de abrir una nueva.",
+            APP_WINDOW_TITLE,
+            0x40 | 0x40000,  # MB_ICONINFORMATION | MB_TOPMOST
+        )
+    except Exception:
+        _logger.warning("No se pudo enfocar la instancia existente", exc_info=True)
 
 
 def _build_edge_app_cmd(edge_exe: str, profile_dir: str, url: str) -> List[str]:
@@ -129,17 +242,62 @@ def create_demo_state(
     return state, _cleanup
 
 
+def _should_stop_waiting(
+    proc_running: bool,
+    has_proc: bool,
+    bye_at: Optional[float],
+    client_seen: bool,
+    last_heartbeat: float,
+    now: float,
+) -> bool:
+    """Decide when the local backend may shut down.
+
+    While the Edge app window process is alive the backend never exits on a stale
+    heartbeat: minimized/occluded windows get their timers throttled and that must not
+    kill the app. It exits once the page said goodbye (pagehide beacon) and did not
+    come back, or once the window process is gone and no page is talking to us.
+    """
+    if has_proc and not proc_running:
+        if bye_at is not None:
+            return True
+        idle = now - last_heartbeat
+        # Edge may hand the window off to an already running process for the same
+        # profile; keep serving while that window keeps the stream/heartbeat alive.
+        return idle > 2.5 if client_seen else idle > 12.0
+    return bye_at is not None and (now - bye_at) > 1.2
+
+
 def launch_studio_app(
     force_tk: bool = False,
     demo: bool = False,
     demo_fail_after: Optional[int] = None,
 ) -> int:
-    """Launch GameSir-style Web UI inside an isolated Edge App desktop window."""
+    """Launch the Web UI inside a dedicated Edge App desktop window."""
+    instance_lock: Optional[SingleInstanceLock] = None
+    if not demo:
+        instance_lock = SingleInstanceLock()
+        if not instance_lock.acquire():
+            _focus_existing_window_or_notify()
+            return 0
+    try:
+        return _run_studio(force_tk=force_tk, demo=demo, demo_fail_after=demo_fail_after)
+    finally:
+        if instance_lock is not None:
+            instance_lock.release()
+
+
+def _run_studio(
+    force_tk: bool,
+    demo: bool,
+    demo_fail_after: Optional[int],
+) -> int:
     edge_exe = None if force_tk else find_edge_executable()
     if edge_exe is None and (force_tk or not demo):
         from .ui import run_app
 
         return run_app()
+
+    cleanup_legacy_temp_profiles()
 
     cleanup_demo: Optional[Callable[[], None]] = None
     if demo:
@@ -154,12 +312,12 @@ def launch_studio_app(
     srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
     srv_thread.start()
 
-    profile_dir = tempfile.mkdtemp(prefix="easysmx_d10_studio_")
     proc: Optional[subprocess.Popen[bytes]] = None
     try:
         if edge_exe is not None:
-            _prepare_edge_profile(Path(profile_dir))
-            cmd = _build_edge_app_cmd(edge_exe, profile_dir, url)
+            profile_dir = default_edge_profile_dir(demo=demo)
+            _prepare_edge_profile(profile_dir)
+            cmd = _build_edge_app_cmd(edge_exe, str(profile_dir), url)
             proc = subprocess.Popen(cmd)
         else:
             # Cross-platform --demo fallback when MS Edge is unavailable (Linux/macOS)
@@ -169,24 +327,14 @@ def launch_studio_app(
             except Exception:
                 pass
 
-        # Wait until user closes browser window OR heartbeat expires after /api/bye
-        while True:
-            if proc is not None:
-                rc = proc.poll()
-                if rc is not None:
-                    if server.bye_at is not None:
-                        break
-                    if state.client_seen and (time.monotonic() - state.last_heartbeat) > 2.5:
-                        break
-                    if not state.client_seen and (time.monotonic() - state.last_heartbeat) > 12.0:
-                        break
-                elif server.bye_at is not None and (time.monotonic() - server.bye_at) > 1.2:
-                    break
-                elif state.client_seen and (time.monotonic() - state.last_heartbeat) > 8.0:
-                    break
-            else:
-                if server.bye_at is not None and (time.monotonic() - server.bye_at) > 1.2:
-                    break
+        while not _should_stop_waiting(
+            proc_running=proc is not None and proc.poll() is None,
+            has_proc=proc is not None,
+            bye_at=server.bye_at,
+            client_seen=state.client_seen,
+            last_heartbeat=state.last_heartbeat,
+            now=time.monotonic(),
+        ):
             time.sleep(0.25)
     except KeyboardInterrupt:
         pass
@@ -206,5 +354,4 @@ def launch_studio_app(
                 proc.wait(timeout=2)
             except Exception:
                 _logger.warning("No se pudo terminar el proceso Edge limpiamente", exc_info=True)
-        shutil.rmtree(profile_dir, ignore_errors=True)
     return 0

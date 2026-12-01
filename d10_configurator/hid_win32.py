@@ -103,9 +103,13 @@ def _load_win32() -> Tuple[Any, Any, Any]:
     if sys.platform != "win32":
         raise OSError("Solo Windows")
 
-    setupapi = ctypes.windll.setupapi
-    hid = ctypes.windll.hid
-    kernel32 = ctypes.windll.kernel32
+    # Private WinDLL instances with use_last_error=True: ctypes snapshots the thread's
+    # last-error right after each foreign call, so _last_error() is reliable even if
+    # the interpreter runs other Win32 calls in between (plain GetLastError() is not).
+    # Private instances also avoid clobbering argtypes on the shared ctypes.windll.
+    setupapi = ctypes.WinDLL("setupapi", use_last_error=True)
+    hid = ctypes.WinDLL("hid", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
     hid.HidD_GetHidGuid.argtypes = [ctypes.POINTER(_GUID)]
     hid.HidD_GetPreparsedData.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_void_p)]
@@ -202,6 +206,11 @@ def _load_win32() -> Tuple[Any, Any, Any]:
 
     _WIN32_LIBS = (setupapi, hid, kernel32)
     return _WIN32_LIBS
+
+
+def _last_error() -> int:
+    """Win32 last-error captured by ctypes for the most recent call on this thread."""
+    return ctypes.get_last_error()
 
 _DISCONNECT_WIN_ERRORS = {
     2,     # ERROR_FILE_NOT_FOUND
@@ -565,7 +574,7 @@ class Win32HidTransport:
             None,
         )
         if self.handle == INVALID_HANDLE_VALUE:
-            err = kernel32.GetLastError()
+            err = _last_error()
             raise OSError(f"No se pudo abrir dispositivo HID (WinError {err})")
         # Keep ring buffer compact so 500Hz telemetry cannot accumulate hundreds of stale frames
         hid.HidD_SetNumInputBuffers(self.handle, 16)
@@ -610,7 +619,7 @@ class Win32HidTransport:
             )
             if ok:
                 return
-            err = kernel32.GetLastError()
+            err = _last_error()
             if err == ERROR_IO_PENDING:
                 wait = kernel32.WaitForSingleObject(ev, 250)
                 if wait == WAIT_OBJECT_0:
@@ -618,7 +627,7 @@ class Win32HidTransport:
                         self.handle, ctypes.byref(ov), ctypes.byref(bw), False
                     ):
                         return
-                    async_err = kernel32.GetLastError()
+                    async_err = _last_error()
                     self._raise_for_win_error(async_err, "Error al escribir HID")
                 self._cancel_overlapped(ov, bw)
                 raise TimeoutError("Timeout al escribir paquete HID")
@@ -643,7 +652,7 @@ class Win32HidTransport:
             )
             if ok:
                 return bytes(buf[: br.value])
-            err = kernel32.GetLastError()
+            err = _last_error()
             if err == ERROR_IO_PENDING:
                 wait = kernel32.WaitForSingleObject(ev, timeout_ms)
                 if wait == WAIT_OBJECT_0:
@@ -651,7 +660,7 @@ class Win32HidTransport:
                         self.handle, ctypes.byref(ov), ctypes.byref(br), False
                     ):
                         return bytes(buf[: br.value])
-                    async_err = kernel32.GetLastError()
+                    async_err = _last_error()
                     if not self._closed:
                         self._raise_for_win_error(async_err, "Error al leer HID")
                     return None

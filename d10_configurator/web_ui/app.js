@@ -36,13 +36,17 @@
     backModeOverride: {},
   };
 
+  // SVG control id (controller_svg.js data-ctrl) -> protocol ButtonSpec.key (server catalog).
+  // Values MUST be exact catalog keys; tests/test_web_ui.py enforces this.
   const PREVIEW_TO_STD_KEY = {
     A: "A", B: "B", X: "X", Y: "Y",
     LB: "LB", RB: "RB", LT: "LT", RT: "RT",
     LS: "L3", RS: "R3",
-    Select: "Select", Start: "Start",
-    D_UP: "Up", D_DOWN: "Down", D_LEFT: "Left", D_RIGHT: "Right",
+    Select: "SELECT", Start: "START",
+    D_UP: "DPAD_UP", D_DOWN: "DPAD_DOWN", D_LEFT: "DPAD_LEFT", D_RIGHT: "DPAD_RIGHT",
   };
+  // Clickable in the diagram but not remappable by the D10 firmware.
+  const NON_REMAPPABLE_CTRLS = { Home: "El botón Home no se puede reasignar en el firmware del D10" };
 
   let svgHome, svgBtn, svgRgb;
 
@@ -417,7 +421,13 @@
       }
     } else {
       const stdKey = PREVIEW_TO_STD_KEY[cid] || cid;
-      const spec = btnSpecByKey(stdKey) || state.catalog.standard_buttons[0];
+      const spec = btnSpecByKey(stdKey);
+      if (!spec) {
+        // Never silently fall back to another button: that would edit the wrong remap.
+        console.error("Control sin mapeo en el catálogo:", cid);
+        state.selectedCtrl = "A";
+        return renderButtonsEditor();
+      }
       const srcStr = String(spec.code);
       const dstCode = state.profile.remaps[srcStr] ?? spec.code;
 
@@ -1374,40 +1384,71 @@
     }
     requestAnimationFrame(tickAnim);
 
-    // 60Hz HTTP/1.1 Keep-Alive telemetry + hot-plug sync poll
+    let snapInFlight = false;
+    async function refreshSnapshotOnEvent() {
+      if (snapInFlight) return;
+      snapInFlight = true;
+      try {
+        const snap = await apiGet("/api/state");
+        const reload = snap.last_event === "reconnected";
+        loadSnapshotToUI(snap, reload);
+        if (snap.last_event === "reconnected_keep_edits") {
+          showToast("D-Input reconectado automáticamente (tus cambios se conservaron)", "ok");
+        } else if (snap.last_event === "reconnected") {
+          showToast("Mando conectado y perfil cargado", "ok");
+        }
+      } catch (_e) {
+        // Transient shutdown/reload ignored cleanly
+      } finally {
+        snapInFlight = false;
+      }
+    }
+
+    function handleTelemetryPacket(t) {
+      if (t.event_seq !== state.event_seq || t.connected !== state.connected || t.mode !== state.mode) {
+        refreshSnapshotOnEvent();
+      }
+      if (t.battery_pct != null) {
+        $("#battPct").textContent = `${t.battery_pct}%`;
+        $("#battBar").style.width = `${t.battery_pct}%`;
+      }
+      if (t.sample) {
+        state.telemSeq = t.seq;
+        state.latestSample = t.sample;
+        renderLiveTelemetry(t.sample);
+      }
+      if (t.recording) {
+        const wasActive = !!(state.recording && state.recording.active);
+        state.recording = t.recording;
+        if (wasActive && !t.recording.active && t.recording.last_result) {
+          applyRecordingResultToDraft(t.recording.last_result);
+        } else {
+          syncMacroRecorderControls();
+        }
+      }
+    }
+
+    // Preferred: one Server-Sent Events stream pushed at ~60 Hz (not throttled like timers
+    // when the window is minimized). EventSource reconnects automatically.
+    if (typeof EventSource === "function") {
+      const es = new EventSource(`/api/stream?token=${encodeURIComponent(STUDIO_TOKEN)}`);
+      es.onmessage = (ev) => {
+        try {
+          handleTelemetryPacket(JSON.parse(ev.data));
+        } catch (_e) {
+          // Ignore malformed/partial frames
+        }
+      };
+      return;
+    }
+
+    // Fallback: 60Hz HTTP/1.1 Keep-Alive telemetry + hot-plug sync poll
     setInterval(async () => {
       if (pollInFlight) return;
       pollInFlight = true;
       try {
         const t = await apiGet(`/api/telemetry?after=${state.telemSeq}`);
-        if (t.event_seq !== state.event_seq || t.connected !== state.connected || t.mode !== state.mode) {
-          const snap = await apiGet("/api/state");
-          const reload = snap.last_event === "reconnected";
-          loadSnapshotToUI(snap, reload);
-          if (snap.last_event === "reconnected_keep_edits") {
-            showToast("D-Input reconectado automáticamente (tus cambios se conservaron)", "ok");
-          } else if (snap.last_event === "reconnected") {
-            showToast("Mando conectado y perfil cargado", "ok");
-          }
-        }
-        if (t.battery_pct != null) {
-          $("#battPct").textContent = `${t.battery_pct}%`;
-          $("#battBar").style.width = `${t.battery_pct}%`;
-        }
-        if (t.sample) {
-          state.telemSeq = t.seq;
-          state.latestSample = t.sample;
-          renderLiveTelemetry(t.sample);
-        }
-        if (t.recording) {
-          const wasActive = !!(state.recording && state.recording.active);
-          state.recording = t.recording;
-          if (wasActive && !t.recording.active && t.recording.last_result) {
-            applyRecordingResultToDraft(t.recording.last_result);
-          } else {
-            syncMacroRecorderControls();
-          }
-        }
+        handleTelemetryPacket(t);
       } catch (_e) {
         // Transient shutdown/reload ignored cleanly
       } finally {
@@ -1953,7 +1994,17 @@
       }
     };
 
-    window.addEventListener("beforeunload", () => {
+    // Warn before closing with edits that are not stored in Flash yet. Must not send /api/bye
+    // here: if the user cancels the dialog the window stays open.
+    window.addEventListener("beforeunload", (e) => {
+      if (state.dirty_ram || state.dirty_flash) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
+
+    // Fires only when the page really goes away (close or reload).
+    window.addEventListener("pagehide", () => {
       if (navigator.sendBeacon) {
         const blob = new Blob([JSON.stringify({ token: STUDIO_TOKEN })], {
           type: "application/json",
@@ -1966,6 +2017,11 @@
   // ---- Init ----
   async function boot() {
     const onSelectCtrl = (cid) => {
+      if (NON_REMAPPABLE_CTRLS[cid]) {
+        showToast(NON_REMAPPABLE_CTRLS[cid], "info");
+        [svgHome, svgBtn].forEach((w) => w && w.setSelected(state.selectedCtrl));
+        return;
+      }
       state.selectedCtrl = cid;
       if (cid === "M1" || cid === "M2") syncPreviewSides("rear");
       renderButtonsEditor();

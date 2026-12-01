@@ -841,6 +841,9 @@ class StudioHTTPServer(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), _StudioHandler)
 
 
+STREAM_INTERVAL_S = 1.0 / 60.0
+STREAM_KEEPALIVE_S = 0.25
+
 _CSP_POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; "
@@ -931,6 +934,39 @@ class _StudioHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _stream_telemetry(self) -> None:
+        """Server-Sent Events push of telemetry/connection packets (~60 Hz).
+
+        Replaces 60 req/s HTTP polling: a single long-lived response that browsers do not
+        throttle in hidden/minimized windows the way they throttle timers. While the stream
+        is open it also keeps the desktop heartbeat fresh; a failed write ends the stream.
+        """
+        state = self.server.state
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Connection", "close")
+        self._send_security_headers()
+        self.end_headers()
+        self.close_connection = True
+        self.server.bye_at = None
+        last_seq = -1
+        last_sent = 0.0
+        try:
+            self.wfile.write(b"retry: 1000\n\n")
+            self.wfile.flush()
+            while not state.stop_event.is_set():
+                pkt = state.telemetry_packet(last_seq)
+                last_seq = int(pkt.get("seq", last_seq))
+                now = time.monotonic()
+                if "sample" in pkt or (now - last_sent) >= STREAM_KEEPALIVE_S:
+                    data = json.dumps(pkt, ensure_ascii=False, separators=(",", ":"))
+                    self.wfile.write(f"data: {data}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+                    last_sent = now
+                state.stop_event.wait(STREAM_INTERVAL_S)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            pass
+
     def _read_json(self) -> Dict[str, Any]:
         raw_len = self.headers.get("Content-Length", "0") or "0"
         length = int(raw_len)
@@ -959,6 +995,21 @@ class _StudioHandler(BaseHTTPRequestHandler):
         if rel.startswith("/assets/"):
             name = pathlib.Path(rel[len("/assets/") :]).name
             self._send_file(WEB_UI_DIR / name)
+            return
+
+        if rel == "/api/stream":
+            # EventSource cannot send custom headers, so the token may come in the query string.
+            if not self._validate_origin():
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Origen no autorizado"})
+                return
+            qs_token = (parse_qs(parsed.query).get("token") or [""])[0]
+            if not (
+                self._is_token_valid(self.headers.get("X-Studio-Token"))
+                or self._is_token_valid(qs_token)
+            ):
+                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Token de sesión inválido o ausente"})
+                return
+            self._stream_telemetry()
             return
 
         if rel.startswith("/api/"):
