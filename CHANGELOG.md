@@ -7,6 +7,8 @@ the pushed tag as the GitHub Release notes, so every release needs an entry here
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-01
+
 ### Added
 - Application icon, window favicon and Windows version metadata in the `.exe`
   (Properties → Details now shows the product name and version).
@@ -65,7 +67,8 @@ First public release of the 1.1 line (`v1.1.0` and `v1.1.1` were never published
 ### Fixed
 - Edge sign-in popup when opening the app window.
 
-[Unreleased]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.0.2...v1.1.2
 [1.0.2]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.0.0...v1.0.1
