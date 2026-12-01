@@ -117,5 +117,27 @@ class ProfileLibraryHttpTests(unittest.TestCase):
             srv.server_close()
 
 
+class RejectedRequestTests(unittest.TestCase):
+    def test_rejected_posts_always_get_their_403_not_a_reset(self) -> None:
+        # Regression: the server answered 403 without reading the body, and on Windows the
+        # unread bytes made the socket close with RST ("connection reset") instead.
+        state, cleanup = create_demo_state(emit_telemetry=False)
+        srv = StudioHTTPServer(state=state, auth_token="tok")
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{srv.server_address[1]}/api/profiles/save"
+        body = json.dumps({"name": "x", "profile": {"pad": "z" * 300_000}}).encode()
+        try:
+            for _ in range(15):
+                req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(req, timeout=5)
+                self.assertEqual(ctx.exception.code, 403)
+                ctx.exception.close()
+        finally:
+            cleanup()
+            srv.shutdown()
+            srv.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()

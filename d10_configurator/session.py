@@ -247,6 +247,12 @@ class ControllerSession:
         self.status: Optional[DeviceStatus] = None
         self.info: Optional[DeviceInfo] = None
         self.last_device_profile: Optional[ControllerProfile] = None
+        # What this app session itself committed to Flash on the current connection. Unknown
+        # (None) after every (re)connect, so a Flash write is only skipped when it is provably
+        # redundant: the controller could have been changed elsewhere in between.
+        self.flash_profile: Optional[ControllerProfile] = None
+        # Device RAM read right before the last apply (used for "undo").
+        self.last_pre_apply_profile: Optional[ControllerProfile] = None
         self._session_backup_created: bool = False
 
     @property
@@ -314,6 +320,7 @@ class ControllerSession:
     ) -> Tuple[DevicePresence, Optional[ControllerProfile], Optional[str]]:
         pres = self._scan_fn()
         self.presence = pres
+        self.flash_profile = None
         if pres.mode != "dinput" or not pres.mi02_path:
             return pres, None, None
 
@@ -354,6 +361,7 @@ class ControllerSession:
             self._stop_telem_thread()
             self._close_io_locked()
             self._session_backup_created = False
+            self.flash_profile = None
 
     def _handle_unexpected_disconnect(self) -> DevicePresence:
         """Tear down a broken HID handle without joining _telem_thread from itself."""
@@ -536,6 +544,8 @@ class ControllerSession:
                 except Exception as exc:
                     _logger.warning("No se pudo leer la RAM antes de aplicar; se escribe todo: %s", exc)
                     current = None
+            pre = current or self.last_device_profile
+            self.last_pre_apply_profile = _clone_profile(pre) if pre is not None else None
 
             if save_flash and (
                 not self._session_backup_created or not self.backup_manager.has_backups()
@@ -576,6 +586,7 @@ class ControllerSession:
 
             if save_flash:
                 self.last_device_profile = _clone_profile(prof)
+                self.flash_profile = _clone_profile(prof)
             summary = plan.summary()
             _logger.info(
                 "Perfil aplicado en RAM: full=%s secciones=%s",
@@ -637,6 +648,7 @@ class ControllerSession:
                 self._session_backup_created = True
             client.save_to_flash()
             self.last_device_profile = _clone_profile(prof)
+            self.flash_profile = _clone_profile(prof)
 
         self.run_cmd(_op)
 

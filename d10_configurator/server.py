@@ -69,9 +69,10 @@ from .session import (
     telemetry_clock,
 )
 from .library import ProfileLibrary
+from .templates import TEMPLATES, TEMPLATES_BY_KEY
 from .settings import SettingsStore
 from .updates import RELEASES_URL, build_status, check_if_due, fetch_latest_version
-from .verify import build_verification_report
+from .verify import build_verification_report, plan_profile_writes
 
 _logger = logging.getLogger(STUDIO_LOGGER_NAME)
 
@@ -243,6 +244,7 @@ class StudioStateManager:
         self._last_recording_result: Optional[Dict[str, Any]] = None
 
         self._watcher_thread: Optional[threading.Thread] = None
+        self._undo_profile: Optional[ControllerProfile] = None
 
     def start(self) -> None:
         # Initial hardware probe in background so UI loads instantaneously
@@ -413,7 +415,18 @@ class StudioStateManager:
             self.last_error = None
             return self.snapshot()
 
-    def save_flash(self, prof_dict: Dict[str, Any], force: bool = False) -> Dict[str, Any]:
+    def _commit_flash_if_needed(self, prof: ControllerProfile) -> bool:
+        """Commit RAM to Flash unless this connection already stored exactly `prof` there."""
+        known = self.session.flash_profile
+        if known is not None and plan_profile_writes(prof, known).empty:
+            _logger.info("Flash ya contiene este perfil; se omite la escritura")
+            return False
+        self.session.commit_flash_only(prof)
+        return True
+
+    def save_flash(
+        self, prof_dict: Dict[str, Any], force: bool = False, profile_id: Any = None
+    ) -> Dict[str, Any]:
         prof = _profile_from_dict(prof_dict)
         summary = self.session.apply_profile(prof, save_flash=False)
         with self._lock:
@@ -430,14 +443,21 @@ class StudioStateManager:
                 ver,
             )
 
-        self.session.commit_flash_only(prof)
+        flash_written = self._commit_flash_if_needed(prof)
+        saved_profile = None
+        if profile_id:
+            saved_profile = self.library.update(profile_id, prof)
+            self.settings.update(active_profile_id=saved_profile["id"])
         with self._lock:
             self.profile = prof
             self.last_verification = ver
             self.dirty_ram = False
             self.dirty_flash = False
             self.last_error = None
-            return self.snapshot()
+            snap = self.snapshot()
+        snap["flash_written"] = flash_written
+        snap["saved_profile"] = saved_profile
+        return snap
 
     # ---- Calibration & Macro Recorder ----
 
@@ -787,14 +807,122 @@ class StudioStateManager:
             self.last_error = None
             return self.snapshot()
 
-    def list_profiles(self) -> Dict[str, Any]:
-        return {"profiles": self.library.list()}
+    def _seed_templates_once(self) -> None:
+        if self.settings.get("templates_seeded"):
+            return
+        if self.library.is_empty():
+            for tpl in TEMPLATES:
+                try:
+                    self.library.save(tpl.name, tpl.build(), icon=tpl.icon)
+                except ValueError:
+                    pass
+        self.settings.update(templates_seeded=True)
 
-    def save_named_profile(self, name: Any, prof_dict: Any) -> Dict[str, Any]:
+    def detect_active_profile(self) -> Optional[str]:
+        """Library profile whose settings match what the controller has (None = custom)."""
+        device = self.session.last_device_profile
+        if device is None:
+            return None
+        items = self.library.list()
+        hint = self.settings.get("active_profile_id")
+        items.sort(key=lambda it: 0 if it["id"] == hint else 1)
+        for item in items:
+            try:
+                if plan_profile_writes(self.library.load(item["id"]), device).empty:
+                    return item["id"]
+            except (OSError, ValueError):
+                continue
+        return None
+
+    def list_profiles(self) -> Dict[str, Any]:
+        self._seed_templates_once()
+        return {
+            "profiles": self.library.list(),
+            "active_id": self.detect_active_profile() if self.session.connected else None,
+            "connected": self.session.connected,
+            "can_undo": self._undo_profile is not None,
+        }
+
+    def list_templates(self) -> Dict[str, Any]:
+        return {
+            "templates": [
+                {
+                    "key": tpl.key,
+                    "name": tpl.name,
+                    "icon": tpl.icon,
+                    "description": tpl.description,
+                    "profile": _profile_to_dict(tpl.build()),
+                }
+                for tpl in TEMPLATES
+            ]
+        }
+
+    def get_named_profile(self, profile_id: Any) -> Dict[str, Any]:
+        info = self.library.get(profile_id)
+        info["profile"] = _profile_to_dict(info["profile"])
+        return info
+
+    def rename_named_profile(self, profile_id: Any, name: Any, icon: Any = None) -> Dict[str, Any]:
+        renamed = self.library.rename(profile_id, name, icon)
+        if self.settings.get("active_profile_id") == profile_id:
+            self.settings.update(active_profile_id=renamed["id"])
+        return {"renamed": renamed, **self.list_profiles()}
+
+    def duplicate_named_profile(self, profile_id: Any, suffix: Any = None) -> Dict[str, Any]:
+        label = suffix.strip() if isinstance(suffix, str) and 0 < len(suffix.strip()) <= 20 else "copia"
+        copy = self.library.duplicate(profile_id, copy_suffix=label)
+        return {"created": copy, **self.list_profiles()}
+
+    def activate_profile(self, profile_id: Any) -> Dict[str, Any]:
+        """One click: write the profile to RAM, verify the readback, then store it in Flash."""
+        info = self.library.get(profile_id)
+        result = self._write_profile_to_controller(info["profile"])
+        self.settings.update(active_profile_id=profile_id)
+        result["activated"] = {"id": profile_id, "name": info["name"], "icon": info["icon"]}
+        return result
+
+    def undo_activation(self) -> Dict[str, Any]:
+        prev = self._undo_profile
+        if prev is None:
+            raise ValueError("No hay ningún cambio que deshacer.")
+        result = self._write_profile_to_controller(prev, remember_undo=False)
+        self._undo_profile = None
+        self.settings.update(active_profile_id=self.detect_active_profile())
+        result["undone"] = True
+        return result
+
+    def _write_profile_to_controller(
+        self, prof: ControllerProfile, remember_undo: bool = True
+    ) -> Dict[str, Any]:
+        summary = self.session.apply_profile(prof, save_flash=False)
+        before = self.session.last_pre_apply_profile
+        ver = self._verify_ram_against(prof)
+        if ver.get("ok") is False:
+            with self._lock:
+                self.last_verification = ver
+            raise VerificationMismatchError(
+                "El mando no confirmó todos los ajustes; no se guardó. Inténtalo de nuevo.", ver
+            )
+        flash_written = self._commit_flash_if_needed(prof)
+        if remember_undo and before is not None and not plan_profile_writes(prof, before).empty:
+            self._undo_profile = before
+        with self._lock:
+            self.profile = prof
+            self.last_apply = summary
+            self.last_verification = ver
+            self.dirty_ram = False
+            self.dirty_flash = False
+            self.last_error = None
+            snap = self.snapshot()
+        snap["flash_written"] = flash_written
+        snap["profiles_state"] = self.list_profiles()
+        return snap
+
+    def save_named_profile(self, name: Any, prof_dict: Any, icon: Any = None) -> Dict[str, Any]:
         if not isinstance(prof_dict, dict):
             raise ValueError("Campo 'profile' inválido o ausente")
-        saved = self.library.save(name, _profile_from_dict(prof_dict))
-        return {"saved": saved, "profiles": self.library.list()}
+        saved = self.library.save(name, _profile_from_dict(prof_dict), icon=icon)
+        return {"saved": saved, **self.list_profiles()}
 
     def load_named_profile(self, profile_id: Any) -> Dict[str, Any]:
         prof = self.library.load(profile_id)
@@ -807,7 +935,9 @@ class StudioStateManager:
 
     def delete_named_profile(self, profile_id: Any) -> Dict[str, Any]:
         self.library.delete(profile_id)
-        return {"profiles": self.library.list()}
+        if self.settings.get("active_profile_id") == profile_id:
+            self.settings.update(active_profile_id=None)
+        return self.list_profiles()
 
     def diagnostics(self, auth_token: str = "") -> Dict[str, Any]:
         secrets_to_scrub = (auth_token,) if auth_token else ()
@@ -869,6 +999,8 @@ class StudioStateManager:
 
         prof = self.session.run_cmd(ops)
         self.session.last_device_profile = ControllerProfile.from_json(prof.to_json())
+        self.session.flash_profile = ControllerProfile.from_json(prof.to_json())
+        self.settings.update(active_profile_id=None)
         with self._lock:
             self.profile = prof
             self.dirty_ram = False
@@ -918,6 +1050,7 @@ class StudioHTTPServer(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), _StudioHandler)
 
 
+MAX_JSON_BODY = 2 * 1024 * 1024
 STREAM_INTERVAL_S = 1.0 / 60.0
 STREAM_KEEPALIVE_S = 0.25
 
@@ -1047,7 +1180,7 @@ class _StudioHandler(BaseHTTPRequestHandler):
     def _read_json(self) -> Dict[str, Any]:
         raw_len = self.headers.get("Content-Length", "0") or "0"
         length = int(raw_len)
-        if length < 0 or length > 2 * 1024 * 1024:
+        if length < 0 or length > MAX_JSON_BODY:
             raise ValueError("Tamaño de petición JSON inválido")
         raw = self.rfile.read(length) if length > 0 else b"{}"
         data = json.loads(raw.decode("utf-8"))
@@ -1117,6 +1250,15 @@ class _StudioHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, self.server.state.list_profiles())
                 return
 
+            if rel == "/api/profiles/templates":
+                self._send_json(HTTPStatus.OK, self.server.state.list_templates())
+                return
+
+            if rel == "/api/profiles/get":
+                pid = (parse_qs(parsed.query).get("id") or [""])[0]
+                self._send_json(HTTPStatus.OK, self.server.state.get_named_profile(pid))
+                return
+
             if rel == "/api/backups":
                 self._send_json(HTTPStatus.OK, self.server.state.list_backups())
                 return
@@ -1156,26 +1298,42 @@ class _StudioHandler(BaseHTTPRequestHandler):
 
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "Ruta desconocida"})
 
+    def _reject(self, code: int, message: str) -> None:
+        """Answer an early rejection after draining the request body.
+
+        Closing a socket with unread request bytes makes Windows send a TCP RST, so the
+        client could see "connection reset" instead of the actual 4xx response.
+        """
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError:
+            length = 0
+        if 0 < length <= MAX_JSON_BODY:
+            try:
+                self.rfile.read(length)
+            except OSError:
+                pass
+        else:
+            self.close_connection = True
+        self._send_json(code, {"error": message})
+
     def do_POST(self) -> None:
         if not self._validate_host():
-            self._send_json(HTTPStatus.FORBIDDEN, {"error": "Host no autorizado"})
+            self._reject(HTTPStatus.FORBIDDEN, "Host no autorizado")
             return
 
         parsed = urlparse(self.path)
         rel = parsed.path
         if rel.startswith("/api/"):
             if not self._validate_origin():
-                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Origen no autorizado"})
+                self._reject(HTTPStatus.FORBIDDEN, "Origen no autorizado")
                 return
             if rel != "/api/bye" and not self._is_token_valid(self.headers.get("X-Studio-Token")):
-                self._send_json(HTTPStatus.FORBIDDEN, {"error": "Token de sesión inválido o ausente"})
+                self._reject(HTTPStatus.FORBIDDEN, "Token de sesión inválido o ausente")
                 return
 
         if not self._has_json_content_type():
-            self._send_json(
-                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
-                {"error": "Content-Type debe ser application/json"},
-            )
+            self._reject(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Content-Type debe ser application/json")
             return
 
         try:
@@ -1216,7 +1374,9 @@ class _StudioHandler(BaseHTTPRequestHandler):
                 force_flag = bool(body.get("force", False))
                 self._send_json(
                     HTTPStatus.OK,
-                    self.server.state.save_flash(prof_obj, force=force_flag),
+                    self.server.state.save_flash(
+                        prof_obj, force=force_flag, profile_id=body.get("profile_id") or None
+                    ),
                 )
             elif rel == "/api/calibration/start":
                 raw_dur = body.get("duration_ms", 350)
@@ -1268,8 +1428,19 @@ class _StudioHandler(BaseHTTPRequestHandler):
             elif rel == "/api/profiles/save":
                 self._send_json(
                     HTTPStatus.OK,
-                    self.server.state.save_named_profile(body.get("name"), body.get("profile")),
+                    self.server.state.save_named_profile(body.get("name"), body.get("profile"), body.get("icon")),
                 )
+            elif rel == "/api/profiles/activate":
+                self._send_json(HTTPStatus.OK, self.server.state.activate_profile(body.get("id")))
+            elif rel == "/api/profiles/undo":
+                self._send_json(HTTPStatus.OK, self.server.state.undo_activation())
+            elif rel == "/api/profiles/rename":
+                self._send_json(
+                    HTTPStatus.OK,
+                    self.server.state.rename_named_profile(body.get("id"), body.get("name"), body.get("icon")),
+                )
+            elif rel == "/api/profiles/duplicate":
+                self._send_json(HTTPStatus.OK, self.server.state.duplicate_named_profile(body.get("id"), body.get("suffix")))
             elif rel == "/api/profiles/load":
                 self._send_json(HTTPStatus.OK, self.server.state.load_named_profile(body.get("id")))
             elif rel == "/api/profiles/delete":

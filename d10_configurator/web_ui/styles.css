@@ -987,6 +987,28 @@ body:not(.mode-simple) .simple-only { display: none !important; }
 .settings-actions { margin-top: 10px; flex-wrap: wrap; }
 body.mode-simple .turbo-row { grid-template-columns: 44px 1fr 150px; }
 
+/* Profiles 2.0 */
+.profile-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-top: 6px; }
+.profile-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; background: var(--bg-input);
+  display: flex; flex-direction: column; gap: 10px; }
+.profile-card.active { border-color: var(--border-glow); box-shadow: 0 0 0 1px var(--border-glow) inset; }
+.profile-card-head { display: flex; justify-content: space-between; align-items: center; }
+.profile-icon { font-size: 26px; line-height: 1; }
+.profile-active-badge { font-size: 11px; font-weight: 700; color: var(--cyan); background: rgba(0, 212, 255, 0.12);
+  border: 1px solid var(--border-glow); padding: 2px 8px; border-radius: 99px; }
+.profile-name { font-weight: 700; font-size: 15px; }
+.profile-actions { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.link-btn { background: none; border: none; padding: 0; color: var(--muted); font-size: 12px; cursor: pointer; }
+.link-btn:hover { color: var(--text); text-decoration: underline; }
+.link-btn.danger:hover { color: var(--red); }
+.profiles-help { font-size: 12px; margin: 14px 0 0; }
+.profile-icon-select { max-width: 90px; font-size: 18px; }
+.editing-pill { margin-left: 8px; font-size: 12px; color: var(--amber); background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 99px; padding: 3px 6px 3px 10px; }
+.editing-close { background: none; border: none; color: inherit; cursor: pointer; font-size: 14px; padding: 0 4px; }
+.toast-action { margin-left: 12px; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.3);
+  color: inherit; border-radius: 6px; padding: 2px 10px; cursor: pointer; font-weight: 600; }
+
 /* Accessibility: respect the OS "reduce motion" setting */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

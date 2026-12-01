@@ -16,6 +16,8 @@ DEFAULTS: Dict[str, Any] = {
     "ui_mode": "simple",  # simple interface by default; "advanced" shows every technical control
     "last_update_check": 0.0,
     "latest_release": None,
+    "active_profile_id": None,  # last profile activated from the library (hint for detection)
+    "templates_seeded": False,  # starter profiles are created once, on the first run
 }
 
 
@@ -43,6 +45,10 @@ class SettingsStore:
             self._data["last_update_check"] = float(raw["last_update_check"])
         if isinstance(raw.get("latest_release"), dict):
             self._data["latest_release"] = raw["latest_release"]
+        if isinstance(raw.get("active_profile_id"), str) or raw.get("active_profile_id") is None:
+            self._data["active_profile_id"] = raw.get("active_profile_id")
+        if isinstance(raw.get("templates_seeded"), bool):
+            self._data["templates_seeded"] = raw["templates_seeded"]
 
     def _save_locked(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -84,6 +90,11 @@ class SettingsStore:
                 self._data["last_update_check"] = float(changes["last_update_check"])
             if "latest_release" in changes:
                 self._data["latest_release"] = changes["latest_release"]
+            if "active_profile_id" in changes:
+                value = changes["active_profile_id"]
+                self._data["active_profile_id"] = value if isinstance(value, str) else None
+            if "templates_seeded" in changes:
+                self._data["templates_seeded"] = bool(changes["templates_seeded"])
             try:
                 self._save_locked()
             except OSError:

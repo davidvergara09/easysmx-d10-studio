@@ -35,6 +35,14 @@
       </div>
 
       <nav class="nav-list">
+        <button class="nav-item" data-tab="profiles">
+          <svg viewBox="0 0 24 24" class="nav-ico"><path d="M5 4h14v4H5zM5 10h14v4H5zM5 16h9v4H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m17 17 1.5 1.5L21 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div>
+            <div class="nav-name">Mis perfiles</div>
+            <div class="nav-desc">Activa un perfil con un clic</div>
+          </div>
+        </button>
+
         <button class="nav-item active" data-tab="home">
           <svg viewBox="0 0 24 24" class="nav-ico"><path d="M6 12h4m-2-2v4m7-1h.01M18 11h.01M7 6h10a5 5 0 0 1 4.9 6l-1 5A3 3 0 0 1 18 19a2.8 2.8 0 0 1-2.2-1.1L14.5 16h-5l-1.3 1.9A2.8 2.8 0 0 1 6 19a3 3 0 0 1-2.9-2l-1-5A5 5 0 0 1 7 6Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <div>
@@ -114,6 +122,43 @@
       <!-- Scrollable Studio Stage -->
       <main class="stage-scroll">
         <div class="stage-container">
+
+          <!-- TAB 0: MIS PERFILES -->
+          <section class="tab-view" id="tab-profiles">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Mis perfiles</h2>
+                  <p class="muted" id="profilesActiveLine">Cargando perfiles...</p>
+                </div>
+                <div class="preset-group">
+                  <button class="btn btn-subtle btn-sm hidden" id="btnUndoActivation">Deshacer último cambio</button>
+                  <button class="btn btn-subtle btn-sm" id="btnProfilesImportTab">Importar archivo</button>
+                  <input type="file" id="profileImportInput" accept=".json" class="hidden" />
+                  <button class="btn btn-primary btn-sm" id="btnNewProfile">+ Nuevo perfil</button>
+                </div>
+              </div>
+              <div class="profile-cards" id="profileCards"></div>
+              <p class="muted profiles-help">Al activar un perfil se guarda en el mando y se mantiene al apagarlo, con el receptor, por Bluetooth y en X-Input. Para cambiar sus ajustes, pulsa «Editar».</p>
+            </div>
+
+            <div class="card hidden" id="newProfileCard">
+              <div class="card-head"><h2>Nuevo perfil</h2></div>
+              <div class="settings-grid">
+                <label class="field-lbl" for="newProfileName">Nombre</label>
+                <input type="text" class="num-input profile-name-input" id="newProfileName" maxlength="60" placeholder="FPS competitivo" />
+                <label class="field-lbl" for="newProfileBase">Partir de</label>
+                <select class="select-input" id="newProfileBase"></select>
+                <label class="field-lbl" for="newProfileIcon">Icono</label>
+                <select class="select-input profile-icon-select" id="newProfileIcon"></select>
+              </div>
+              <div class="cal-error-msg" id="newProfileHint"></div>
+              <div class="preset-group">
+                <button class="btn btn-subtle btn-sm" id="btnCancelNewProfile">Cancelar</button>
+                <button class="btn btn-primary btn-sm" id="btnCreateProfile">Crear perfil</button>
+              </div>
+            </div>
+          </section>
 
           <!-- TAB 1: VISTA GENERAL (GameSir Home Dashboard) -->
           <section class="tab-view active" id="tab-home">
@@ -579,6 +624,8 @@
         <div class="action-status">
           <span class="sync-dot" id="syncDot"></span>
           <span id="syncText">Sincronizado con el mando</span>
+          <span class="editing-pill hidden" id="editingPill">Editando: <strong id="editingName"></strong>
+            <button class="editing-close" id="btnStopEditing" type="button" title="Dejar de editar este perfil">×</button></span>
           <button class="verify-badge hidden" id="verifyBadge" type="button" title="Ver detalles de verificación"></button>
         </div>
         <div class="action-buttons">
@@ -658,31 +705,6 @@
       <div class="modal-foot">
         <button class="btn btn-subtle" id="btnRefreshBackups">Actualizar</button>
         <button class="btn btn-primary" id="btnCloseBackupsFoot">Cerrar</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal: Named Profile Library -->
-  <div class="modal-backdrop hidden" id="profilesModal">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h3>Biblioteca de perfiles</h3>
-        <button class="modal-close" id="btnCloseProfilesModal">×</button>
-      </div>
-      <div class="modal-body">
-        <div class="backup-notice">Guarda el borrador actual con un nombre para volver a cargarlo cuando quieras. Cargar un perfil lo deja como borrador: pulsa Aplicar en RAM o Guardar en Flash para enviarlo al mando.</div>
-        <div class="profile-save-row">
-          <input type="text" class="num-input profile-name-input" id="profileNameInput" maxlength="60" placeholder="Nombre del perfil (ej. FPS competitivo)" />
-          <button class="btn btn-primary btn-sm" id="btnSaveProfile">Guardar perfil actual</button>
-        </div>
-        <div class="backups-list" id="profilesList">
-          <div class="empty-hint">Cargando perfiles...</div>
-        </div>
-      </div>
-      <div class="modal-foot">
-        <button class="btn btn-subtle" id="btnProfilesImport">Importar archivo</button>
-        <button class="btn btn-subtle" id="btnProfilesExport">Exportar borrador actual</button>
-        <button class="btn btn-primary" id="btnCloseProfilesFoot">Cerrar</button>
       </div>
     </div>
   </div>

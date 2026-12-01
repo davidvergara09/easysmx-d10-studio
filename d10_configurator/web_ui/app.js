@@ -35,6 +35,9 @@
     draggingWheel: false,
     backModeOverride: {},
     uiMode: "simple",
+    profilesState: null,
+    editingProfileId: null,
+    editingProfileName: "",
     lastSnap: null,
   };
 
@@ -114,12 +117,22 @@
     return data;
   }
 
-  function showToast(msg, kind = "info") {
+  function showToast(msg, kind = "info", action = null) {
     const box = document.createElement("div");
     box.className = "toast " + (kind === "err" ? "err" : kind === "ok" ? "ok" : "");
     box.textContent = tx(msg);
+    if (action) {
+      const b = document.createElement("button");
+      b.className = "toast-action";
+      b.textContent = tx(action.label);
+      b.onclick = () => {
+        box.remove();
+        action.onClick();
+      };
+      box.appendChild(b);
+    }
     $("#toastContainer").appendChild(box);
-    setTimeout(() => box.remove(), 3400);
+    setTimeout(() => box.remove(), action ? 8000 : 3400);
   }
 
   function btnSpecByCode(code) {
@@ -1423,7 +1436,9 @@
       try {
         const snap = await apiGet("/api/state");
         const reload = snap.last_event === "reconnected";
+        if (reload) setEditing(null);
         loadSnapshotToUI(snap, reload);
+        refreshProfiles();
         if (snap.last_event === "reconnected_keep_edits") {
           showToast("D-Input reconectado automáticamente (tus cambios se conservaron)", "ok");
         } else if (snap.last_event === "reconnected") {
@@ -1661,7 +1676,7 @@
     async function performSaveFlash(force = false) {
       setBusy(true, force ? tx("Forzando guardado en Flash...") : tx("Aplicando y guardando en Flash del mando..."));
       try {
-        const snap = await apiPost("/api/save_flash", { profile: state.profile, force });
+        const snap = await apiPost("/api/save_flash", { profile: state.profile, force, profile_id: state.editingProfileId });
         state.busy = false;
         state.pendingForceFlash = false;
         loadSnapshotToUI(snap, true);
@@ -1669,12 +1684,18 @@
         if (snap.verification?.ok === false) {
           renderVerificationUI(snap.verification, false, true);
         }
-        showToast(
-          state.uiMode === "simple"
-            ? "Guardado en el mando. Se mantiene al apagarlo y en todos los modos."
-            : "Guardado permanentemente en Flash (conservado incluso en X-Input)",
-          "ok"
-        );
+        if (snap.saved_profile) {
+          setEditing(snap.saved_profile.id, snap.saved_profile.name);
+          showToast(tx("Guardado en el mando y en el perfil «{name}»", { name: tx(snap.saved_profile.name) }), "ok");
+        } else {
+          showToast(
+            state.uiMode === "simple"
+              ? "Guardado en el mando. Se mantiene al apagarlo y en todos los modos."
+              : "Guardado permanentemente en Flash (conservado incluso en X-Input)",
+            "ok"
+          );
+        }
+        refreshProfiles();
       } catch (err) {
         state.busy = false;
         updateSyncStatusUI();
@@ -1817,6 +1838,7 @@
         const parsed = JSON.parse(await f.text());
         const res = await apiPost("/api/validate_import", parsed);
         state.profile = res.profile;
+        setEditing(null);
         state.dirty_ram = true; state.dirty_flash = true;
         await apiPost("/api/draft", { profile: res.profile }).catch(() => {});
         loadSnapshotToUI({ ...state, profile: res.profile }, true);
@@ -1861,6 +1883,7 @@
           btn.onclick = async () => {
             try {
               const snap = await apiPost("/api/restore_backup", { name: item.name });
+              setEditing(null);
               $("#backupsModal").classList.add("hidden");
               loadSnapshotToUI(snap, true);
               showToast("Respaldo cargado como borrador. Pulsa Aplicar en RAM o Guardar en Flash.", "ok");
@@ -2028,6 +2051,8 @@
       try {
         const snap = await apiPost("/api/factory_reset");
         state.busy = false;
+        setEditing(null);
+        refreshProfiles();
         loadSnapshotToUI(snap, true);
         showToast("Valores de fábrica restaurados en Flash", "ok");
       } catch (err) {
@@ -2065,6 +2090,8 @@
     I.translateStaticDom(document.body);
     $$("[data-i18n-key]").forEach((el) => (el.textContent = tx(el.dataset.i18nKey)));
     applyUiMode(state.uiMode);
+    if (state.profilesState) renderProfileCards();
+    if (state.editingProfileId) setEditing(state.editingProfileId, state.editingProfileName);
     if (!rerender || !state.profile) return;
     buildRgbSwatches();
     renderButtonsEditor();
@@ -2142,11 +2169,6 @@
     $("#btnSimpleBackups").onclick = () => $("#btnBackups").click();
     $("#btnSimpleDiagnostics").onclick = () => $("#btnCopyDiagnostics").click();
     $("#btnSimpleFactory").onclick = () => $("#btnFactoryReset").click();
-    $("#btnProfilesExport").onclick = () => $("#btnExportJson").click();
-    $("#btnProfilesImport").onclick = () => {
-      $("#profilesModal").classList.add("hidden");
-      $("#btnImportJson").click();
-    };
     $("#langSelect").addEventListener("change", async (e) => {
       const value = e.target.value || null;
       applyLanguage(value, true);
@@ -2184,99 +2206,316 @@
       $("#updateBanner").classList.add("hidden");
     };
 
-    // Named profile library
-    async function refreshProfilesModal(items) {
-      const host = $("#profilesList");
-      if (!items) {
-        host.innerHTML = "";
-        const wait = document.createElement("div");
-        wait.className = "empty-hint";
-        wait.textContent = tx("Cargando perfiles...");
-        host.appendChild(wait);
-        try {
-          items = (await apiGet("/api/profiles")).profiles || [];
-        } catch (err) {
-          wait.textContent = err.message;
-          return;
-        }
-      }
-      host.innerHTML = "";
-      if (!items.length) {
-        const empty = document.createElement("div");
-        empty.className = "empty-hint";
-        empty.textContent = tx("Aún no hay perfiles guardados.");
-        host.appendChild(empty);
-        return;
-      }
-      items.forEach((item) => {
-        const row = document.createElement("div");
-        row.className = "backup-row";
-        const meta = document.createElement("div");
-        meta.className = "backup-meta";
-        const nameEl = document.createElement("div");
-        nameEl.className = "backup-name";
-        nameEl.textContent = item.name;
-        const subEl = document.createElement("div");
-        subEl.className = "backup-sub";
-        subEl.textContent = tx("Guardado: {d}", { d: item.saved_at || "-" });
-        meta.append(nameEl, subEl);
+    wireProfilesTab();
+  }
 
-        const actions = document.createElement("div");
-        actions.className = "backup-actions";
-        const btnLoad = document.createElement("button");
-        btnLoad.className = "btn btn-primary btn-sm";
-        btnLoad.textContent = tx("Cargar");
-        btnLoad.onclick = async () => {
-          try {
-            const snap = await apiPost("/api/profiles/load", { id: item.id });
-            $("#profilesModal").classList.add("hidden");
-            loadSnapshotToUI(snap, true);
-            showToast(tx("Perfil «{name}» cargado como borrador. Pulsa Aplicar en RAM o Guardar en Flash.", { name: item.name }), "ok");
-          } catch (err) {
-            showToast(err.message, "err");
-          }
-        };
-        const btnDel = document.createElement("button");
-        btnDel.className = "btn btn-danger-outline btn-sm";
-        btnDel.textContent = tx("Borrar");
-        btnDel.onclick = async () => {
-          if (!window.confirm(tx("¿Borrar el perfil «{name}»?", { name: item.name }))) return;
-          try {
-            const res = await apiPost("/api/profiles/delete", { id: item.id });
-            refreshProfilesModal(res.profiles || []);
-            showToast("Perfil borrado", "info");
-          } catch (err) {
-            showToast(err.message, "err");
-          }
-        };
-        actions.append(btnLoad, btnDel);
-        row.append(meta, actions);
-        host.appendChild(row);
+  // ---- Profiles 2.0: "Mis perfiles" tab ----
+  const PROFILE_ICONS = ["🎮", "🎯", "🏎️", "🕹️", "⚔️", "⚽", "⭐", "🌙"];
+  let profileTemplates = null;
+
+  function profileName(item) {
+    return tx(item.name);
+  }
+
+  function setEditing(id, name) {
+    state.editingProfileId = id || null;
+    state.editingProfileName = name || "";
+    const pill = $("#editingPill");
+    pill.classList.toggle("hidden", !state.editingProfileId);
+    $("#editingName").textContent = state.editingProfileName ? tx(state.editingProfileName) : "";
+  }
+
+  async function refreshProfiles() {
+    try {
+      state.profilesState = await apiGet("/api/profiles");
+    } catch (err) {
+      $("#profilesActiveLine").textContent = err.message;
+      return;
+    }
+    renderProfileCards();
+  }
+
+  function renderProfileCards() {
+    const ps = state.profilesState || { profiles: [] };
+    const host = $("#profileCards");
+    host.innerHTML = "";
+    const activeItem = (ps.profiles || []).find((p) => p.id === ps.active_id);
+    $("#profilesActiveLine").textContent = !ps.connected
+      ? tx("Conecta el mando con el cable para activar perfiles.")
+      : activeItem
+        ? tx("Tu mando tiene activo: {name}", { name: profileName(activeItem) })
+        : tx("Tu mando tiene ajustes personalizados (no coinciden con ningún perfil).");
+    $("#btnUndoActivation").classList.toggle("hidden", !ps.can_undo);
+
+    if (!(ps.profiles || []).length) {
+      const empty = document.createElement("div");
+      empty.className = "empty-hint";
+      empty.textContent = tx("Aún no tienes perfiles. Crea uno con «+ Nuevo perfil».");
+      host.appendChild(empty);
+      return;
+    }
+    ps.profiles.forEach((item) => {
+      const isActive = item.id === ps.active_id;
+      const card = document.createElement("div");
+      card.className = "profile-card" + (isActive ? " active" : "");
+
+      const head = document.createElement("div");
+      head.className = "profile-card-head";
+      const icon = document.createElement("span");
+      icon.className = "profile-icon";
+      icon.textContent = item.icon || "🎮";
+      head.appendChild(icon);
+      if (isActive) {
+        const badge = document.createElement("span");
+        badge.className = "profile-active-badge";
+        badge.textContent = tx("Activo");
+        head.appendChild(badge);
+      }
+      const name = document.createElement("div");
+      name.className = "profile-name";
+      name.textContent = profileName(item);
+
+      const btnActivate = document.createElement("button");
+      btnActivate.className = "btn btn-sm btn-full " + (isActive ? "btn-subtle" : "btn-success");
+      btnActivate.textContent = isActive ? tx("Activo en el mando ✓") : tx("Activar");
+      btnActivate.disabled = !ps.connected || state.busy;
+      btnActivate.title = ps.connected ? "" : tx("Conecta el mando con el cable para activar perfiles.");
+      btnActivate.onclick = () => activateProfile(item);
+
+      const row = document.createElement("div");
+      row.className = "profile-actions";
+      [
+        ["Editar", () => editProfile(item)],
+        ["Renombrar", () => renameProfile(item)],
+        ["Duplicar", () => duplicateProfile(item)],
+        ["Exportar", () => exportProfile(item)],
+        ["Borrar", () => deleteProfile(item)],
+      ].forEach(([lbl, fn]) => {
+        const b = document.createElement("button");
+        b.className = "link-btn" + (lbl === "Borrar" ? " danger" : "");
+        b.textContent = tx(lbl);
+        b.onclick = fn;
+        row.appendChild(b);
+      });
+
+      card.append(head, name, btnActivate, row);
+      host.appendChild(card);
+    });
+  }
+
+  async function activateProfile(item) {
+    if (!state.connected) {
+      showToast("Conecta el mando con el cable para activar perfiles.", "err");
+      return;
+    }
+    if (state.dirty_ram && !window.confirm(tx("Tienes cambios sin guardar en el editor. ¿Activar «{name}» y descartarlos?", { name: profileName(item) }))) {
+      return;
+    }
+    setBusy(true, tx("Activando «{name}»...", { name: profileName(item) }));
+    try {
+      const snap = await apiPost("/api/profiles/activate", { id: item.id });
+      state.busy = false;
+      setEditing(null);
+      loadSnapshotToUI(snap, true);
+      state.profilesState = snap.profiles_state;
+      renderProfileCards();
+      showToast(
+        tx("«{name}» activado y guardado en el mando", { name: profileName(item) }),
+        "ok",
+        snap.profiles_state?.can_undo ? { label: "Deshacer", onClick: undoActivation } : null
+      );
+    } catch (err) {
+      state.busy = false;
+      if (err.data?.verification) renderVerificationUI(err.data.verification, false, true);
+      showToast(friendlyError(err.message), "err");
+    } finally {
+      setBusy(false);
+      renderProfileCards();
+    }
+  }
+
+  async function undoActivation() {
+    setBusy(true, tx("Restaurando los ajustes anteriores..."));
+    try {
+      const snap = await apiPost("/api/profiles/undo", {});
+      state.busy = false;
+      setEditing(null);
+      loadSnapshotToUI(snap, true);
+      state.profilesState = snap.profiles_state;
+      showToast("Se restauraron los ajustes anteriores", "ok");
+    } catch (err) {
+      state.busy = false;
+      showToast(friendlyError(err.message), "err");
+    } finally {
+      setBusy(false);
+      renderProfileCards();
+    }
+  }
+
+  async function editProfile(item) {
+    if (state.dirty_ram && state.editingProfileId !== item.id &&
+        !window.confirm(tx("Tienes cambios sin guardar en el editor. ¿Abrir «{name}» y descartarlos?", { name: profileName(item) }))) {
+      return;
+    }
+    try {
+      const snap = await apiPost("/api/profiles/load", { id: item.id });
+      loadSnapshotToUI(snap, true);
+      setEditing(item.id, item.name);
+      switchTab("buttons");
+      showToast(tx("Editando «{name}». Cuando termines, pulsa «Guardar en el mando».", { name: profileName(item) }), "info");
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  }
+
+  async function renameProfile(item) {
+    const next = window.prompt(tx("Nuevo nombre para «{name}»:", { name: profileName(item) }), profileName(item));
+    if (next == null || !next.trim() || next.trim() === profileName(item)) return;
+    try {
+      const res = await apiPost("/api/profiles/rename", { id: item.id, name: next });
+      if (state.editingProfileId === item.id) setEditing(res.renamed.id, res.renamed.name);
+      state.profilesState = res;
+      renderProfileCards();
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  }
+
+  async function duplicateProfile(item) {
+    try {
+      const res = await apiPost("/api/profiles/duplicate", { id: item.id, suffix: tx("copia") });
+      state.profilesState = res;
+      renderProfileCards();
+      showToast(tx("Perfil «{name}» guardado", { name: res.created.name }), "ok");
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  }
+
+  async function exportProfile(item) {
+    try {
+      const info = await apiGet(`/api/profiles/get?id=${encodeURIComponent(item.id)}`);
+      const data = { ...info.profile, studio_meta: { name: info.name, icon: info.icon } };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${profileName(item).replace(/[\\/:*?"<>|]+/g, "_")}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showToast(tx("Perfil exportado a {f}", { f: a.download }), "ok");
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  }
+
+  async function deleteProfile(item) {
+    if (!window.confirm(tx("¿Borrar el perfil «{name}»?", { name: profileName(item) }))) return;
+    try {
+      state.profilesState = await apiPost("/api/profiles/delete", { id: item.id });
+      if (state.editingProfileId === item.id) setEditing(null);
+      renderProfileCards();
+      showToast("Perfil borrado", "info");
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  }
+
+  function nameTaken(name) {
+    const n = name.trim().toLocaleLowerCase();
+    return (state.profilesState?.profiles || []).some((p) => p.name.toLocaleLowerCase() === n || profileName(p).toLocaleLowerCase() === n);
+  }
+
+  async function openNewProfileForm() {
+    const baseSel = $("#newProfileBase");
+    if (!profileTemplates) {
+      try {
+        profileTemplates = (await apiGet("/api/profiles/templates")).templates || [];
+      } catch (_e) {
+        profileTemplates = [];
+      }
+    }
+    baseSel.innerHTML = "";
+    const cur = document.createElement("option");
+    cur.value = "current";
+    cur.textContent = tx("Los ajustes que tienes ahora en el editor");
+    baseSel.appendChild(cur);
+    profileTemplates.forEach((tpl) => {
+      const o = document.createElement("option");
+      o.value = "tpl:" + tpl.key;
+      o.textContent = `${tpl.icon} ${tx("Plantilla")}: ${tx(tpl.name)}`;
+      baseSel.appendChild(o);
+    });
+    const iconSel = $("#newProfileIcon");
+    if (!iconSel.options.length) {
+      PROFILE_ICONS.forEach((ic) => {
+        const o = document.createElement("option");
+        o.value = ic;
+        o.textContent = ic;
+        iconSel.appendChild(o);
       });
     }
+    $("#newProfileName").value = "";
+    $("#newProfileHint").textContent = "";
+    $("#newProfileCard").classList.remove("hidden");
+    $("#newProfileName").focus();
+  }
 
-    $("#btnProfiles").onclick = () => {
-      $("#profilesModal").classList.remove("hidden");
-      refreshProfilesModal();
-      $("#profileNameInput").focus();
-    };
-    const saveProfile = async () => {
-      const name = $("#profileNameInput").value;
-      try {
-        const res = await apiPost("/api/profiles/save", { name, profile: state.profile });
-        $("#profileNameInput").value = "";
-        refreshProfilesModal(res.profiles || []);
-        showToast(tx("Perfil «{name}» guardado", { name: res.saved.name }), "ok");
-      } catch (err) {
-        showToast(err.message, "err");
-      }
-    };
-    $("#btnSaveProfile").onclick = saveProfile;
-    $("#profileNameInput").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") saveProfile();
+  async function createProfile() {
+    const name = $("#newProfileName").value.trim();
+    if (!name) {
+      $("#newProfileHint").textContent = tx("Escribe un nombre para el perfil.");
+      return;
+    }
+    if (nameTaken(name) && !window.confirm(tx("Ya existe un perfil llamado «{name}». ¿Reemplazarlo?", { name }))) return;
+    const base = $("#newProfileBase").value;
+    let profile = state.profile;
+    if (base.startsWith("tpl:")) {
+      profile = (profileTemplates || []).find((t) => "tpl:" + t.key === base)?.profile || state.profile;
+    }
+    try {
+      const res = await apiPost("/api/profiles/save", { name, profile, icon: $("#newProfileIcon").value });
+      state.profilesState = res;
+      $("#newProfileCard").classList.add("hidden");
+      renderProfileCards();
+      showToast(tx("Perfil «{name}» guardado", { name: res.saved.name }), "ok");
+    } catch (err) {
+      $("#newProfileHint").textContent = err.message;
+    }
+  }
+
+  async function importProfileFile(file) {
+    try {
+      const parsed = JSON.parse(await file.text());
+      const res = await apiPost("/api/validate_import", parsed);
+      const meta = parsed.studio_meta || {};
+      let name = (typeof meta.name === "string" && meta.name.trim()) || file.name.replace(/\.json$/i, "");
+      if (nameTaken(name) && !window.confirm(tx("Ya existe un perfil llamado «{name}». ¿Reemplazarlo?", { name }))) return;
+      const saved = await apiPost("/api/profiles/save", { name, profile: res.profile, icon: meta.icon });
+      state.profilesState = saved;
+      renderProfileCards();
+      showToast(tx("Perfil «{name}» importado", { name: saved.saved.name }), "ok");
+    } catch (err) {
+      showToast(tx("JSON inválido: ") + err.message, "err");
+    }
+  }
+
+  function wireProfilesTab() {
+    $("#btnProfiles").onclick = () => switchTab("profiles");
+    $("#btnNewProfile").onclick = openNewProfileForm;
+    $("#btnCancelNewProfile").onclick = () => $("#newProfileCard").classList.add("hidden");
+    $("#btnCreateProfile").onclick = createProfile;
+    $("#newProfileName").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") createProfile();
     });
-    $("#btnCloseProfilesModal").onclick = () => $("#profilesModal").classList.add("hidden");
-    $("#btnCloseProfilesFoot").onclick = () => $("#profilesModal").classList.add("hidden");
+    $("#btnUndoActivation").onclick = undoActivation;
+    $("#btnStopEditing").onclick = () => setEditing(null);
+    $("#btnProfilesImportTab").onclick = () => $("#profileImportInput").click();
+    $("#profileImportInput").onchange = async (ev) => {
+      const f = ev.target.files?.[0];
+      if (f) await importProfileFile(f);
+      ev.target.value = "";
+    };
+    $$('.nav-item[data-tab="profiles"]').forEach((b) => b.addEventListener("click", refreshProfiles));
   }
 
   // ---- Init ----
@@ -2307,6 +2546,8 @@
     if (params.get("side")) syncPreviewSides(params.get("side"));
     if (params.get("dock") === "1") syncDockToggle(true);
     if (params.get("tab")) switchTab(params.get("tab"));
+    else if (state.uiMode === "simple") switchTab("profiles");
+    refreshProfiles();
     startAnimationAndTelemetry();
   }
 

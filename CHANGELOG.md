@@ -7,6 +7,26 @@ the pushed tag as the GitHub Release notes, so every release needs an entry here
 
 ## [Unreleased]
 
+### Added
+- **My profiles** tab (the start screen in simple mode): profile cards with one-click **Activate**, which
+  writes the profile, verifies the readback and stores it on the controller. The app shows which profile the
+  controller currently has (or "custom settings").
+- Four starter profiles created on the first run: **Normal**, **Competitive FPS** (short trigger travel,
+  precise sticks, back paddles for jump/crouch), **Racing** (full trigger travel, linear steering) and
+  **Platformer** (agile sticks). Each has its own light colour so you can tell them apart.
+- **Undo** right after activating (toast button or "Undo last change"), plus rename, duplicate, delete,
+  export and import of profile files with their name and icon. New profiles can start from the current
+  settings or from a template, with an emoji icon.
+- **Edit** a profile: it opens in the editor and **Save to controller** also updates that profile.
+
+### Changed
+- Saving no longer rewrites the controller's Flash memory when it already holds exactly those settings
+  (tracked per connection, so after reconnecting the first save always writes).
+
+### Fixed
+- Requests rejected by the local server (e.g. missing session token) could surface as a "connection reset"
+  instead of the actual error on Windows, because the request body was not read before replying.
+
 ## [1.3.0] - 2026-12-01
 
 ### Added

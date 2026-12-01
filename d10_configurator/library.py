@@ -11,6 +11,7 @@ import unicodedata
 from typing import Any, Dict, List
 
 from .protocol import ControllerProfile
+from .templates import DEFAULT_ICON, PROFILE_ICONS
 
 PROFILE_ID_RE = re.compile(r"\A[a-z0-9][a-z0-9-]{0,47}-[0-9a-f]{8}\Z")
 MAX_NAME_LEN = 60
@@ -62,50 +63,110 @@ class ProfileLibrary:
             and PROFILE_ID_RE.fullmatch(p.stem)
         ]
 
+    def _read_raw(self, target: Path) -> Dict[str, Any]:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise ValueError("Perfil dañado.")
+        return raw
+
+    @staticmethod
+    def _meta(raw: Dict[str, Any], fallback_name: str) -> Dict[str, Any]:
+        meta = raw.get("studio_meta") if isinstance(raw.get("studio_meta"), dict) else {}
+        name = meta.get("name") if isinstance(meta.get("name"), str) else fallback_name
+        icon = meta.get("icon") if meta.get("icon") in PROFILE_ICONS else DEFAULT_ICON
+        return {"name": name, "icon": icon, "saved_at": str(meta.get("saved_at", ""))}
+
     def list(self) -> List[Dict[str, Any]]:
         items: List[Dict[str, Any]] = []
         for p in self._files():
             try:
-                raw = json.loads(p.read_text(encoding="utf-8"))
+                raw = self._read_raw(p)
             except (OSError, ValueError):
                 continue
-            if not isinstance(raw, dict):
-                continue
-            meta = raw.get("studio_meta") if isinstance(raw.get("studio_meta"), dict) else {}
-            name = meta.get("name") if isinstance(meta.get("name"), str) else p.stem
-            items.append(
-                {
-                    "id": p.stem,
-                    "name": name,
-                    "saved_at": str(meta.get("saved_at", "")),
-                }
-            )
+            items.append({"id": p.stem, **self._meta(raw, p.stem)})
         items.sort(key=lambda it: it["name"].casefold())
         return items
 
-    def save(self, name: Any, profile: ControllerProfile) -> Dict[str, Any]:
+    def is_empty(self) -> bool:
+        return not self._files()
+
+    def _write(self, target: Path, profile: ControllerProfile, meta: Dict[str, Any]) -> None:
+        data = json.loads(profile.to_json())
+        data["studio_meta"] = meta
+        self.directory.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(target)
+
+    def save(self, name: Any, profile: ControllerProfile, icon: Any = None) -> Dict[str, Any]:
+        """Create (or overwrite, same name) a profile."""
         clean = normalize_name(name)
         pid = profile_id_for(clean)
         target = self._path_for(pid)
         if not target.exists() and len(self._files()) >= MAX_PROFILES:
             raise ValueError(f"Máximo {MAX_PROFILES} perfiles guardados; borra alguno primero.")
-        data = json.loads(profile.to_json())
+        if icon not in PROFILE_ICONS:
+            icon = DEFAULT_ICON
+            if target.exists():
+                try:
+                    icon = self._meta(self._read_raw(target), clean)["icon"]
+                except (OSError, ValueError):
+                    pass
         saved_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        data["studio_meta"] = {"name": clean, "saved_at": saved_at}
-        self.directory.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(target)
-        return {"id": pid, "name": clean, "saved_at": saved_at}
+        meta = {"name": clean, "icon": icon, "saved_at": saved_at}
+        self._write(target, profile, meta)
+        return {"id": pid, **meta}
+
+    def update(self, profile_id: Any, profile: ControllerProfile) -> Dict[str, Any]:
+        """Replace the settings of an existing profile, keeping its name and icon."""
+        target = self._existing(profile_id)
+        meta = self._meta(self._read_raw(target), str(profile_id))
+        meta["saved_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        self._write(target, profile, meta)
+        return {"id": profile_id, **meta}
+
+    def get(self, profile_id: Any) -> Dict[str, Any]:
+        """Profile metadata + settings without touching the app draft."""
+        target = self._existing(profile_id)
+        raw = self._read_raw(target)
+        return {"id": profile_id, **self._meta(raw, str(profile_id)), "profile": ControllerProfile.from_json(json.dumps(raw))}
+
+    def rename(self, profile_id: Any, new_name: Any, icon: Any = None) -> Dict[str, Any]:
+        target = self._existing(profile_id)
+        raw = self._read_raw(target)
+        meta = self._meta(raw, str(profile_id))
+        clean = normalize_name(new_name)
+        new_id = profile_id_for(clean)
+        new_target = self._path_for(new_id)
+        if new_id != profile_id and new_target.exists():
+            raise ValueError("Ya existe un perfil con ese nombre.")
+        meta["name"] = clean
+        if icon in PROFILE_ICONS:
+            meta["icon"] = icon
+        self._write(new_target, ControllerProfile.from_json(json.dumps(raw)), meta)
+        if new_id != profile_id:
+            target.unlink()
+        return {"id": new_id, **meta}
+
+    def duplicate(self, profile_id: Any, copy_suffix: str = "copia") -> Dict[str, Any]:
+        info = self.get(profile_id)
+        base = info["name"]
+        for n in range(1, 100):
+            label = f"{base} ({copy_suffix})" if n == 1 else f"{base} ({copy_suffix} {n})"
+            if len(label) > MAX_NAME_LEN:
+                label = label[-MAX_NAME_LEN:]
+            if not self._path_for(profile_id_for(normalize_name(label))).exists():
+                return self.save(label, info["profile"], icon=info["icon"])
+        raise ValueError("Demasiadas copias de este perfil.")
+
+    def _existing(self, profile_id: Any) -> Path:
+        target = self._path_for(profile_id)
+        if not target.is_file() or target.is_symlink():
+            raise ValueError("Perfil no encontrado.")
+        return target
 
     def load(self, profile_id: Any) -> ControllerProfile:
-        target = self._path_for(profile_id)
-        if not target.is_file() or target.is_symlink():
-            raise ValueError("Perfil no encontrado.")
-        return ControllerProfile.from_json(target.read_text(encoding="utf-8"))
+        return ControllerProfile.from_json(self._existing(profile_id).read_text(encoding="utf-8"))
 
     def delete(self, profile_id: Any) -> None:
-        target = self._path_for(profile_id)
-        if not target.is_file() or target.is_symlink():
-            raise ValueError("Perfil no encontrado.")
-        target.unlink()
+        self._existing(profile_id).unlink()
