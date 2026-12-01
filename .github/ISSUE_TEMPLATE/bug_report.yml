@@ -1,0 +1,58 @@
+name: Bug report
+description: Something does not work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The fastest way to get a fix is to attach the app diagnostics:
+        open the **Vibración, Turbo e IMU** tab → *Modos X-Input / D-Input y Diagnóstico* → **Copiar diagnóstico**
+        and paste it below.
+        The diagnostics are scrubbed of user folders and session tokens.
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Shown in the diagnostics (`app_version`) or the release you downloaded.
+      placeholder: "1.1.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options:
+        - Portable .exe from Releases
+        - From source (python -m d10_configurator.main)
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Controller connection and mode
+      options:
+        - USB cable, D-Input
+        - USB cable, X-Input
+        - 2.4 GHz receiver
+        - Bluetooth
+        - Demo mode (no controller)
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 24H2"
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Paste the output of "Copiar diagnóstico".
+      render: json

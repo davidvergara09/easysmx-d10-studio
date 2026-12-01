@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest an idea or a missing setting
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: Describe the use case (e.g. "configure the controller over the 2.4 GHz receiver").
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+  - type: checkboxes
+    id: official
+    attributes:
+      label: Official software
+      options:
+        - label: I know this setting exists in official EasySMX software or via a button combo on the controller.

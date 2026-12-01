@@ -969,3 +969,12 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.16); }
   .quick-grid { grid-template-columns: repeat(2, 1fr); }
   .split-2col, .stick-card-row, .triggers-row, .extras-grid { grid-template-columns: 1fr; }
 }
+
+/* Accessibility: respect the OS "reduce motion" setting */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

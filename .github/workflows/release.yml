@@ -7,9 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag name (when run manually)"
+        description: "Existing release tag to (re)build, e.g. v1.1.2"
         required: true
-        default: "v1.1.2"
 
 permissions:
   contents: write
@@ -18,10 +17,20 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Resolve release tag
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ github.event.inputs.tag }}" } else { "${{ github.ref_name }}" }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "Release tag must look like vMAJOR.MINOR.PATCH (got '$tag')" }
+          "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+          "RELEASE_VERSION=$($tag.Substring(1))" >> $env:GITHUB_ENV
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.RELEASE_TAG }}
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -33,46 +42,61 @@ jobs:
       - name: Verify tag matches package version
         shell: pwsh
         run: |
-          $tag = if ("${{ github.ref_name }}" -like "v*") { "${{ github.ref_name }}" } else { "${{ github.event.inputs.tag }}" }
           $pkg = python -c "import d10_configurator; print(d10_configurator.__version__)"
-          if ($tag -ne "v$pkg") {
-            Write-Error "Tag '$tag' does not match d10_configurator.__version__ 'v$pkg'. Bump __init__.py before tagging."
+          if ($env:RELEASE_VERSION -ne $pkg) {
+            Write-Error "Tag '$env:RELEASE_TAG' does not match d10_configurator.__version__ '$pkg'. Bump __init__.py before tagging."
             exit 1
           }
+
+      - name: Build release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          python scripts/release_notes.py $env:RELEASE_VERSION release_notes.md
+          if ($LASTEXITCODE -ne 0) { throw "Add a '## [$env:RELEASE_VERSION]' section to CHANGELOG.md" }
+          $footer = @"
+
+          ---
+          **Download:** ``EasySMX-D10-Studio-$env:RELEASE_TAG-win64.zip`` below, extract it and run ``EasySMX D10 Studio.exe``
+          with the controller connected over USB in **D-Input** mode. No Python installation required.
+
+          **Verify (optional):** ``Get-FileHash .\EasySMX-D10-Studio-$env:RELEASE_TAG-win64.zip -Algorithm SHA256``
+          must match ``SHA256SUMS.txt``.
+
+          The executable is not code-signed yet, so Windows SmartScreen may show *Windows protected your PC*:
+          choose **More info -> Run anyway**.
+          "@
+          Add-Content -Path release_notes.md -Value $footer -Encoding utf8
+          Get-Content release_notes.md
 
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
       - name: Build standalone Windows executable
-        run: |
-          python -m PyInstaller --noconfirm --onefile --windowed `
-            --name "EasySMX D10 Studio" `
-            --paths . `
-            --add-data "d10_configurator/web_ui;d10_configurator/web_ui" `
-            d10_configurator/main.py
+        run: python scripts/build_exe.py
 
-      - name: Package portable ZIP archive
+      - name: Package portable ZIP archive and checksums
         shell: pwsh
         run: |
-          $tag = if ("${{ github.ref_name }}" -like "v*") { "${{ github.ref_name }}" } else { "${{ github.event.inputs.tag }}" }
-          if (-not $tag) { throw "Missing release tag" }
           New-Item -ItemType Directory -Force -Path release_stage | Out-Null
           Copy-Item "dist/EasySMX D10 Studio.exe" release_stage/
-          Copy-Item "README.md", "LICENSE" release_stage/
-          $zipName = "EasySMX-D10-Studio-$tag-win64.zip"
+          Copy-Item "README.md", "LICENSE", "CHANGELOG.md" release_stage/
+          $zipName = "EasySMX-D10-Studio-$env:RELEASE_TAG-win64.zip"
           Compress-Archive -Path release_stage/* -DestinationPath $zipName -Force
-          "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+          $hash = (Get-FileHash $zipName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zipName" | Set-Content -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
           "ZIP_NAME=$zipName" >> $env:GITHUB_ENV
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $exists = gh release view "$env:RELEASE_TAG" 2>$null
+          gh release view "$env:RELEASE_TAG" 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload "$env:RELEASE_TAG" "$env:ZIP_NAME" --clobber
+            gh release upload "$env:RELEASE_TAG" "$env:ZIP_NAME" SHA256SUMS.txt --clobber
+            gh release edit "$env:RELEASE_TAG" --notes-file release_notes.md
           } else {
-            gh release create "$env:RELEASE_TAG" "$env:ZIP_NAME" `
+            gh release create "$env:RELEASE_TAG" "$env:ZIP_NAME" SHA256SUMS.txt `
               --title "EasySMX D10 Studio $env:RELEASE_TAG" `
-              --notes "Portable Windows release of EasySMX D10 Studio (no Python installation required). Extract the ZIP and run EasySMX D10 Studio.exe with the controller connected over USB in D-Input mode."
+              --notes-file release_notes.md
           }

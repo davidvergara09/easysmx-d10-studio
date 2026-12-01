@@ -5,6 +5,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/davidvergara09/easysmx-d10-studio/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/davidvergara09/easysmx-d10-studio?label=Download"></a>
   <a href="https://github.com/davidvergara09/easysmx-d10-studio/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/davidvergara09/easysmx-d10-studio/actions/workflows/tests.yml/badge.svg"></a>
   <img alt="Platform: Windows 10/11" src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D4?logo=windows">
   <img alt="Python: 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white">
@@ -21,6 +22,18 @@
 > - This project is **not affiliated with EasySMX**.
 > - Bootloader / firmware OTA packets (`CMD 0x53`, subcommand `0x11`) are **hard-blocked** at both the protocol encoder (`protocol.py`) and the Win32 HID transport (`hid_win32.py`). This tool only writes RAM configuration and triggers normal Flash profile saves (`CMD 0x34`).
 > - Official OEM `.exe` firmware updaters are **not** included in this repository. If needed, update your controller and receiver firmware first from EasySMX's official support page.
+
+---
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/home.png" alt="Overview with live controller preview" width="49%">
+  <img src="docs/screenshots/buttons.png" alt="Back paddles, remaps, combos and macros" width="49%">
+  <img src="docs/screenshots/sticks.png" alt="Stick and trigger deadzones and response curves" width="49%">
+  <img src="docs/screenshots/rgb.png" alt="RGB lighting studio" width="49%">
+</p>
+<p align="center"><sub>Captured in <code>--demo</code> mode. The interface is currently in Spanish.</sub></p>
 
 ---
 
@@ -50,8 +63,19 @@
 ## Quick Start
 
 ### Option A: Download Portable `.exe` (No Python required)
-1. Download the latest `EasySMX-D10-Studio-win64.zip` from **[Releases](https://github.com/davidvergara09/easysmx-d10-studio/releases)**.
+1. Download `EasySMX-D10-Studio-vX.Y.Z-win64.zip` from the **[latest release](https://github.com/davidvergara09/easysmx-d10-studio/releases/latest)**.
 2. Extract it and double-click `EasySMX D10 Studio.exe`.
+3. Connect the controller over USB and switch it to **D-Input** (see step 2 below).
+
+> [!NOTE]
+> The executable is not code-signed yet, so Windows SmartScreen may show *"Windows protected your PC"*.
+> Click **More info → Run anyway**. To check that your download is the official build, compare its hash
+> with `SHA256SUMS.txt` from the same release:
+> ```powershell
+> Get-FileHash .\EasySMX-D10-Studio-vX.Y.Z-win64.zip -Algorithm SHA256
+> ```
+
+Every release lists its changes in the [CHANGELOG](CHANGELOG.md).
 
 ### Option B: Run from Source (Python 3.10+)
 ### 1. Clone and install dependencies
@@ -108,15 +132,22 @@ python -m d10_configurator.main --demo --demo-fail-after 15
 
 ## Building a Standalone `.exe` (Optional)
 
-If you want to distribute a portable Windows executable via GitHub Releases so users do not need Python installed:
-
 ```powershell
-python -m pip install pyinstaller pillow
-python -m PyInstaller --noconfirm --onefile --windowed --name "EasySMX D10 Studio" --paths . --add-data "d10_configurator/web_ui;d10_configurator/web_ui" d10_configurator/main.py
+python -m pip install -r requirements.txt pyinstaller
+python scripts/build_exe.py
 ```
 
-The resulting binary will be created at `dist/EasySMX D10 Studio.exe`.
-Pushing a version tag (`git tag v1.1.2 && git push origin v1.1.2`, matching `__version__` in `d10_configurator/__init__.py`) also runs the [Release workflow](.github/workflows/release.yml) to build and publish the `.zip` automatically on GitHub.
+This produces `dist/EasySMX D10 Studio.exe` with the app icon and Windows version metadata taken from
+`__version__` in `d10_configurator/__init__.py` — the exact same command the release workflow runs.
+
+### Publishing a release (maintainers)
+1. Bump `__version__` in `d10_configurator/__init__.py`.
+2. Move the `[Unreleased]` notes in [CHANGELOG.md](CHANGELOG.md) under a new `## [X.Y.Z] - YYYY-MM-DD` heading.
+3. Commit, then `git tag vX.Y.Z && git push origin main vX.Y.Z`.
+
+The [Release workflow](.github/workflows/release.yml) refuses tags that do not match `__version__` or have no
+changelog section, runs the tests, builds the `.exe`, and publishes the `.zip` plus `SHA256SUMS.txt` with the
+changelog section as release notes.
 
 ---
 
@@ -126,6 +157,12 @@ Pushing a version tag (`git tag v1.1.2 && git push origin v1.1.2`, matching `__v
 easysmx-d10-studio/
 ├── EasySMX D10 Configurator.bat     # Windows launcher (pythonw / python)
 ├── requirements.txt                 # Python dependency (Pillow)
+├── CHANGELOG.md                     # Release notes (published automatically per tag)
+├── assets/icon.ico                  # App icon (regenerate with scripts/make_icon.py)
+├── scripts/
+│   ├── build_exe.py                 # PyInstaller build with icon + version metadata
+│   ├── release_notes.py             # Extracts a version's notes from CHANGELOG.md
+│   └── make_icon.py                 # Renders assets/icon.ico and the window favicon
 ├── d10_configurator/
 │   ├── __init__.py                  # Single source of truth for the app version
 │   ├── main.py                      # Entry point (--tk / --demo flags)
@@ -147,8 +184,19 @@ easysmx-d10-studio/
     ├── test_session.py              # X-Input <-> D-Input hot-plug & reconnect tests
     ├── test_verify.py               # RAM readback verification & Flash guard
     ├── test_recorder.py             # Calibration & macro recorder
-    └── test_demo.py                 # End-to-end demo-mode flows
+    ├── test_demo.py                 # End-to-end demo-mode flows
+    ├── test_desktop.py              # Window lifecycle, Edge profile, single instance, SSE
+    ├── test_web_ui.py               # Diagram controls <-> button catalog consistency
+    └── test_release.py              # Changelog / version / build metadata sync
 ```
+
+---
+
+## Contributing
+
+Bug reports and ideas are welcome through the [issue forms](https://github.com/davidvergara09/easysmx-d10-studio/issues/new/choose).
+For bugs, please paste the app diagnostics (**Vibración, Turbo e IMU → Copiar diagnóstico**); they are scrubbed of
+user folders and session tokens.
 
 ---
 

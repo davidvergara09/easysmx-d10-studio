@@ -1,0 +1,72 @@
+# Changelog
+
+All notable changes to EasySMX D10 Studio are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/). The release workflow publishes the section that matches
+the pushed tag as the GitHub Release notes, so every release needs an entry here.
+
+## [Unreleased]
+
+### Added
+- Application icon, window favicon and Windows version metadata in the `.exe`
+  (Properties → Details now shows the product name and version).
+- `SHA256SUMS.txt` attached to every release so downloads can be verified.
+- Bug report / feature request issue forms, a pull request template and Dependabot (GitHub Actions and pip).
+- Screenshots and a SmartScreen / checksum guide in the README.
+- The UI honours the Windows "reduce animations" setting (`prefers-reduced-motion`).
+
+### Changed
+- Release notes are now generated from this changelog instead of a fixed text.
+- CI uses `actions/checkout@v5` and `actions/setup-python@v6` (Node.js 24).
+
+## [1.1.2] - 2026-12-01
+
+First public release of the 1.1 line (`v1.1.0` and `v1.1.1` were never published).
+
+### Added
+- `--demo` mode: full UI with a simulated controller, no HID access.
+- Button calibration and a live macro recorder driven by controller telemetry.
+- RAM readback verification before every Flash save, with an explicit "force" option.
+- Automatic profile backups, diagnostics export and a read-only HID interface scanner.
+- Warning before closing the window with changes not saved to Flash.
+- Single instance: launching the app again focuses the existing window.
+
+### Changed
+- Live telemetry is pushed over Server-Sent Events instead of ~60 HTTP requests per second.
+- The Edge window uses a persistent profile in `%LOCALAPPDATA%` and remembers its size;
+  leftover temporary profiles from older versions are cleaned from `%TEMP%`.
+
+### Fixed
+- Clicking Select, Start or the D-pad in the controller diagram edited button A instead.
+- The backend could shut down while the window was minimized for a long time.
+- Recorded chords (e.g. A+B) were split into separate macro steps on Windows builds made with
+  Python < 3.13 (15.6 ms clock resolution).
+- Win32 HID errors are read reliably (`use_last_error`), avoiding false disconnects.
+
+## [1.0.2] - 2026-11-28
+
+### Fixed
+- Mirrored M1/M2 layout in the rear controller view.
+- Stricter input validation on the local API.
+
+## [1.0.1] - 2026-11-28
+
+### Fixed
+- M1/M2 button mapping could fail because of a missing integer conversion in the Web UI.
+
+## [1.0.0] - 2026-11-28
+
+### Added
+- First release: back paddle remaps, chords and macros, RGB modes, stick and trigger curves,
+  rumble, turbo, IMU view, RAM apply / Flash save, JSON import/export and factory reset over USB
+  in D-Input mode.
+- Automated Windows release workflow.
+
+### Fixed
+- Edge sign-in popup when opening the app window.
+
+[Unreleased]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.0.2...v1.1.2
+[1.0.2]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/davidvergara09/easysmx-d10-studio/releases/tag/v1.0.0
