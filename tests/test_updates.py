@@ -78,19 +78,28 @@ class SettingsStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / "settings.json"
             store = SettingsStore(path)
-            self.assertEqual(store.public(), {"update_check": True, "language": None})
-            store.update(update_check=False, language="en")
-            self.assertEqual(SettingsStore(path).public(), {"update_check": False, "language": "en"})
+            self.assertEqual(store.public(), {"update_check": True, "language": None, "ui_mode": "simple"})
+            store.update(update_check=False, language="en", ui_mode="advanced")
+            self.assertEqual(
+                SettingsStore(path).public(),
+                {"update_check": False, "language": "en", "ui_mode": "advanced"},
+            )
             with self.assertRaises(ValueError):
                 store.update(language="fr")
             with self.assertRaises(ValueError):
                 store.update(update_check="yes")
+            with self.assertRaises(ValueError):
+                store.update(ui_mode="expert")
 
     def test_corrupt_file_falls_back_to_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / "settings.json"
-            path.write_text(json.dumps({"update_check": "maybe", "language": "xx"}), encoding="utf-8")
-            self.assertEqual(SettingsStore(path).public(), {"update_check": True, "language": None})
+            path.write_text(
+                json.dumps({"update_check": "maybe", "language": "xx", "ui_mode": "pro"}), encoding="utf-8"
+            )
+            self.assertEqual(
+                SettingsStore(path).public(), {"update_check": True, "language": None, "ui_mode": "simple"}
+            )
 
 
 if __name__ == "__main__":

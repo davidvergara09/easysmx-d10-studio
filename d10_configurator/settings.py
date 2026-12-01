@@ -8,10 +8,12 @@ import threading
 from typing import Any, Dict, Optional
 
 LANGUAGES = ("es", "en")
+UI_MODES = ("simple", "advanced")
 
 DEFAULTS: Dict[str, Any] = {
     "update_check": True,
     "language": None,  # None -> follow the Windows / browser language
+    "ui_mode": "simple",  # simple interface by default; "advanced" shows every technical control
     "last_update_check": 0.0,
     "latest_release": None,
 }
@@ -35,6 +37,8 @@ class SettingsStore:
             self._data["update_check"] = raw["update_check"]
         if raw.get("language") in LANGUAGES:
             self._data["language"] = raw["language"]
+        if raw.get("ui_mode") in UI_MODES:
+            self._data["ui_mode"] = raw["ui_mode"]
         if isinstance(raw.get("last_update_check"), (int, float)):
             self._data["last_update_check"] = float(raw["last_update_check"])
         if isinstance(raw.get("latest_release"), dict):
@@ -52,7 +56,14 @@ class SettingsStore:
 
     def public(self) -> Dict[str, Any]:
         with self._lock:
-            return {"update_check": self._data["update_check"], "language": self._data["language"]}
+            return self._public_locked()
+
+    def _public_locked(self) -> Dict[str, Any]:
+        return {
+            "update_check": self._data["update_check"],
+            "language": self._data["language"],
+            "ui_mode": self._data["ui_mode"],
+        }
 
     def update(self, **changes: Any) -> Dict[str, Any]:
         with self._lock:
@@ -65,6 +76,10 @@ class SettingsStore:
                 if lang is not None and lang not in LANGUAGES:
                     raise ValueError("Idioma no soportado")
                 self._data["language"] = lang
+            if "ui_mode" in changes:
+                if changes["ui_mode"] not in UI_MODES:
+                    raise ValueError("Modo de interfaz no soportado")
+                self._data["ui_mode"] = changes["ui_mode"]
             if "last_update_check" in changes:
                 self._data["last_update_check"] = float(changes["last_update_check"])
             if "latest_release" in changes:
@@ -73,4 +88,4 @@ class SettingsStore:
                 self._save_locked()
             except OSError:
                 pass
-            return {"update_check": self._data["update_check"], "language": self._data["language"]}
+            return self._public_locked()

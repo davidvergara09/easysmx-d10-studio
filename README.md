@@ -33,7 +33,7 @@
   <img src="docs/screenshots/sticks.png" alt="Stick and trigger deadzones and response curves" width="49%">
   <img src="docs/screenshots/rgb.png" alt="RGB lighting studio" width="49%">
 </p>
-<p align="center"><sub>Captured in <code>--demo</code> mode. The interface is available in Spanish and English (follows the Windows language; switch it in the app settings).</sub></p>
+<p align="center"><sub>Captured in <code>--demo</code> mode, simple interface. Spanish and English are available (follows the Windows language), and an advanced mode shows every technical option.</sub></p>
 
 ---
 
@@ -46,7 +46,7 @@
 | **TMR Sticks & Hall Triggers** | Inner deadzones, outer limits, interactive 2-point response curves (`P1` / `P2`), independent X/Y inversion, live stick ring telemetry overlay, and quick **Linear / FPS** presets. |
 | **Vibration, Turbo & 6-Axis IMU** | Independent Left/Right rumble sliders with instant RAM test, per-button Turbo mode (`Hold` / `Auto`) & rate (`1–50 Hz`), plus real-time `AX..GZ` bars and calibrated tilt horizon bubble. |
 | **Profiles & Hot-Plug Mode Switching** | **Apply to RAM** (only the settings that changed are sent), **Save to Flash** (persists in wired, wireless, and **X-Input** modes), a **named profile library**, automatic backups, JSON Export/Import, Factory Reset, and automatic **X-Input ↔ D-Input** reconnect preserving unsaved edits. |
-| **App** | Spanish / English interface, optional once-a-day update notice (checks GitHub's public releases page only), single-instance window that remembers its size. |
+| **App** | **Simple mode** by default (one *Save to controller* button, no technical jargon) and an **advanced mode** with every option; Spanish / English interface, optional once-a-day update notice (checks GitHub's public releases page only), single-instance window that remembers its size. |
 
 ---
 
@@ -92,7 +92,7 @@ The configuration HID interface (`MI_02`, `VID_11C0 & PID_5505`) is only exposed
 1. Connect the EasySMX D10 via USB.
 2. Switch it to **D-Input** (hold `Select + Start` for ~2 seconds, or use the physical rear mode switch depending on your setup).
 3. Launch **EasySMX D10 Studio**.
-4. Configure your buttons, macros, sticks, or RGB and click **Guardar en Flash (Permanente)** (`Save to Flash`).
+4. Configure your buttons, macros, sticks, or RGB and click **Guardar en el mando** (`Save to controller`; called *Save to Flash* in advanced mode).
 5. When you switch back to **X-Input** (`VID_045E & PID_028E`) for PC games, **all your Flash settings stay active in firmware**.
 
 ### 3. Launch the app

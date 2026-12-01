@@ -262,7 +262,7 @@ class StudioStateManager:
             return dict(status)
 
     def update_settings(self, changes: Dict[str, Any]) -> Dict[str, Any]:
-        allowed = {k: changes[k] for k in ("update_check", "language") if k in changes}
+        allowed = {k: changes[k] for k in ("update_check", "language", "ui_mode") if k in changes}
         public = self.settings.update(**allowed)
         with self._lock:
             self.update_status = dict(self.update_status, enabled=public["update_check"])

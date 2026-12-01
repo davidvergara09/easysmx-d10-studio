@@ -8,9 +8,21 @@ the pushed tag as the GitHub Release notes, so every release needs an entry here
 ## [Unreleased]
 
 ### Added
+- **Simple mode** (new default): a cleaner interface without technical details — no anti-brick badge,
+  HID scanner, USB/interface info, IMU raw data, curve point numbers or verification field lists. One
+  **Save to controller** button applies, verifies and stores the settings; **Try without saving** tests
+  them first. Turbo speed is picked as Slow / Normal / Fast / Very fast.
+- **Advanced mode** keeps every option from 1.2. Switch from the sidebar button or **App settings → Interface**;
+  the choice is remembered.
+- Simple-mode shortcuts in App settings: restore a backup, copy diagnostics and factory reset; the profile
+  library can import and export profile files.
 - README section **Wireless, Bluetooth and firmware**: how the controller shows up on Windows in each mode,
   why configuration only works over the USB cable (settings saved to Flash still apply wirelessly), and how to
   enter update mode for the official EasySMX firmware tool.
+
+### Changed
+- Friendlier wording: plain-language status ("Saved on the controller", "You have unsaved changes"), clearer
+  error when the controller isn't found, and simple-mode error messages without technical details.
 
 ## [1.2.0] - 2026-12-01
 

@@ -34,6 +34,8 @@
     draggingCurve: null, // { stickKey, pointIdx }
     draggingWheel: false,
     backModeOverride: {},
+    uiMode: "simple",
+    lastSnap: null,
   };
 
   // SVG control id (controller_svg.js data-ctrl) -> protocol ButtonSpec.key (server catalog).
@@ -196,7 +198,7 @@
     if (state.connected) {
       dot.className = "status-dot ok";
       title.textContent = tx("D-Input Conectado");
-      sub.textContent = tx("Interfaz MI_02 activa");
+      sub.textContent = state.uiMode === "simple" ? tx("Listo para configurar") : tx("Interfaz MI_02 activa");
       banner.classList.add("hidden");
     } else if (state.mode === "xinput") {
       dot.className = "status-dot warn";
@@ -236,15 +238,18 @@
     if (state.busy) return;
     const dot = $("#syncDot");
     const txt = $("#syncText");
+    const simple = state.uiMode === "simple";
     if (state.dirty_ram) {
       dot.className = "sync-dot pending";
-      txt.textContent = tx("Cambios pendientes de aplicar al mando");
+      txt.textContent = simple ? tx("Tienes cambios sin guardar") : tx("Cambios pendientes de aplicar al mando");
     } else if (state.dirty_flash) {
       dot.className = "sync-dot ram";
-      txt.textContent = tx("Activo en RAM (pulsa Guardar en Flash para conservarlo al apagar)");
+      txt.textContent = simple
+        ? tx("Probando: pulsa «Guardar en el mando» para conservarlo")
+        : tx("Activo en RAM (pulsa Guardar en Flash para conservarlo al apagar)");
     } else {
       dot.className = "sync-dot";
-      txt.textContent = tx("Sincronizado con el mando");
+      txt.textContent = simple ? tx("Guardado en el mando") : tx("Sincronizado con el mando");
     }
   }
 
@@ -556,7 +561,7 @@
       host.innerHTML = "";
       STICK_SLIDERS_DEF.forEach(([fld, lbl, lo, hi, sfx]) => {
         const row = document.createElement("div");
-        row.className = "slider-row";
+        row.className = fld.startsWith("p") ? "slider-row adv-only" : "slider-row";
         row.innerHTML = `<span data-i18n-key="${lbl}">${tx(lbl)}</span><input type="range" min="${lo}" max="${hi}" data-st="${key}" data-fld="${fld}"><span class="val-pill" id="${key}_${fld}_val">10${sfx}</span>`;
         const inp = row.querySelector("input");
         inp.addEventListener("input", () => {
@@ -788,7 +793,7 @@
         ["p2_y", "P2Y", 0, 100],
       ].forEach(([fld, lbl, lo, hi]) => {
         const cell = document.createElement("div");
-        cell.className = "trig-cell";
+        cell.className = fld.startsWith("p") ? "trig-cell adv-only" : "trig-cell";
         cell.innerHTML = `<label>${lbl}</label><input type="number" class="num-input" min="${lo}" max="${hi}" data-tr="${key}" data-fld="${fld}" />`;
         const inp = cell.querySelector("input");
         inp.addEventListener("change", () => {
@@ -951,6 +956,11 @@
   }
 
   // ---- Extras (Rumble, Turbo, IMU) ----
+  const TURBO_SPEEDS = [[6, "Lento (6 Hz)"], [12, "Normal (12 Hz)"], [20, "Rápido (20 Hz)"], [30, "Muy rápido (30 Hz)"]];
+  function nearestTurboSpeed(hz) {
+    return TURBO_SPEEDS.reduce((best, [v]) => (Math.abs(v - hz) < Math.abs(best - hz) ? v : best), TURBO_SPEEDS[0][0]);
+  }
+
   function buildTurboControlsOnce() {
     const host = $("#turboList");
     host.innerHTML = "";
@@ -962,8 +972,21 @@
       row.innerHTML = `
         <span class="turbo-key">${spec?.short || code}</span>
         <select class="select-input" data-tb="${code}" data-fld="mode"></select>
-        <input type="number" class="num-input" min="1" max="50" data-tb="${code}" data-fld="rate_hz" title="Hz" />`;
-      const sel = row.querySelector("select");
+        <select class="select-input turbo-speed simple-only" data-tb="${code}" data-fld="speed"></select>
+        <input type="number" class="num-input adv-only" min="1" max="50" data-tb="${code}" data-fld="rate_hz" title="Hz" />`;
+      const sel = row.querySelector('select[data-fld="mode"]');
+      const speedSel = row.querySelector('select[data-fld="speed"]');
+      TURBO_SPEEDS.forEach(([hz, lbl]) => {
+        const o = document.createElement("option");
+        o.value = hz; o.textContent = tx(lbl); o.dataset.i18nKey = lbl;
+        speedSel.appendChild(o);
+      });
+      speedSel.onchange = () => {
+        if (!state.profile.turbos[String(code)]) state.profile.turbos[String(code)] = { mode: 2, rate_hz: 12 };
+        state.profile.turbos[String(code)].rate_hz = Number(speedSel.value);
+        rate.value = speedSel.value;
+        markDirty();
+      };
       modes.forEach((m) => {
         const o = document.createElement("option");
         o.value = m.id; o.textContent = tx(m.label); o.dataset.i18nKey = m.label;
@@ -979,6 +1002,7 @@
         if (!state.profile.turbos[String(code)]) state.profile.turbos[String(code)] = { mode: 2, rate_hz: 12 };
         const val = clamp(safeInt(rate.value, state.profile.turbos[String(code)].rate_hz || 12), 1, 50);
         rate.value = String(val);
+        speedSel.value = String(nearestTurboSpeed(val));
         state.profile.turbos[String(code)].rate_hz = val;
         markDirty();
       };
@@ -1055,8 +1079,10 @@
     $("#vibRightVal").textContent = `${state.profile.rumble.right}%`;
     (state.catalog?.turbo_buttons || []).forEach((code) => {
       const t = state.profile.turbos[String(code)] || { mode: 2, rate_hz: 12 };
-      const sel = document.querySelector(`select[data-tb="${code}"]`);
+      const sel = document.querySelector(`select[data-tb="${code}"][data-fld="mode"]`);
       const rate = document.querySelector(`input[data-tb="${code}"]`);
+      const speedSel = document.querySelector(`select[data-tb="${code}"][data-fld="speed"]`);
+      if (speedSel) speedSel.value = String(nearestTurboSpeed(t.rate_hz));
       if (sel) sel.value = String(t.mode);
       if (rate) rate.value = String(t.rate_hz);
     });
@@ -1092,7 +1118,7 @@
       : "#334155";
 
     const ls = state.profile.left_stick, rs = state.profile.right_stick;
-    $("#qcStickSummary").textContent = `LS ZM ${ls.inner_deadzone}% · RS ZM ${rs.inner_deadzone}%`;
+    $("#qcStickSummary").textContent = tx("Zona muerta {l}% / {r}%", { l: ls.inner_deadzone, r: rs.inner_deadzone });
     $("#qcTrigSummary").textContent = `LT ${state.profile.left_trigger.min_deadzone}–${state.profile.left_trigger.max_limit}% · RT ${state.profile.right_trigger.min_deadzone}–${state.profile.right_trigger.max_limit}%`;
     $("#qcRumbleSummary").textContent = tx("Izq. {l}% · Der. {r}%", { l: state.profile.rumble.left, r: state.profile.rumble.right });
   }
@@ -1120,7 +1146,7 @@
       badge.textContent = tx("Diferencias detectadas ({n})", { n: diffs.length });
     } else {
       badge.className = "verify-badge muted";
-      badge.textContent = tx("Sin relectura RAM");
+      badge.textContent = tx("Sin comprobar");
     }
 
     $("#verifyBannerTitle").textContent =
@@ -1626,7 +1652,7 @@
       } catch (err) {
         state.busy = false;
         updateSyncStatusUI();
-        showToast(err.message, "err");
+        showToast(friendlyError(err.message), "err");
       } finally {
         setBusy(false);
       }
@@ -1643,14 +1669,19 @@
         if (snap.verification?.ok === false) {
           renderVerificationUI(snap.verification, false, true);
         }
-        showToast("Guardado permanentemente en Flash (conservado incluso en X-Input)", "ok");
+        showToast(
+          state.uiMode === "simple"
+            ? "Guardado en el mando. Se mantiene al apagarlo y en todos los modos."
+            : "Guardado permanentemente en Flash (conservado incluso en X-Input)",
+          "ok"
+        );
       } catch (err) {
         state.busy = false;
         updateSyncStatusUI();
         if (err.data?.verification) {
           renderVerificationUI(err.data.verification, true, true);
         }
-        showToast(err.message, "err");
+        showToast(friendlyError(err.message), "err");
       } finally {
         setBusy(false);
       }
@@ -2033,6 +2064,7 @@
     I.setLanguage(I.detectLanguage(setting));
     I.translateStaticDom(document.body);
     $$("[data-i18n-key]").forEach((el) => (el.textContent = tx(el.dataset.i18nKey)));
+    applyUiMode(state.uiMode);
     if (!rerender || !state.profile) return;
     buildRgbSwatches();
     renderButtonsEditor();
@@ -2050,7 +2082,37 @@
   }
 
   // ---- App settings & update notice ----
+  function applyUiMode(mode) {
+    state.uiMode = mode === "advanced" ? "advanced" : "simple";
+    const simple = state.uiMode === "simple";
+    document.body.classList.toggle("mode-simple", simple);
+    $("#uiModeSelect").value = state.uiMode;
+    $("#btnUiModeChip").textContent = simple ? tx("Modo simple · cambiar") : tx("Modo avanzado · cambiar");
+    $("#btnSaveFlash").textContent = simple ? tx("Guardar en el mando") : tx("Guardar en Flash (Permanente)");
+    $("#btnApplyRam").textContent = simple ? tx("Probar sin guardar") : tx("Aplicar en RAM");
+    if (state.lastSnap) updateConnectionUI(state.lastSnap);
+    updateSyncStatusUI();
+  }
+
+  function friendlyError(msg) {
+    if (state.uiMode !== "simple" || !msg) return msg;
+    if (/^Fallo en el paso/.test(msg) || /WinError|MI_02|HID/.test(msg)) {
+      return tx("No se pudieron guardar los cambios en el mando. Revisa el cable y vuelve a intentarlo.");
+    }
+    return msg;
+  }
+
+  async function setUiMode(mode) {
+    applyUiMode(mode);
+    try {
+      await apiPost("/api/settings", { ui_mode: state.uiMode });
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  }
+
   function applySettingsToUI(settings) {
+    if (settings.ui_mode) applyUiMode(settings.ui_mode);
     $("#langSelect").value = settings.language || "";
     $("#chkUpdateCheck").checked = !!settings.update_check;
   }
@@ -2075,6 +2137,16 @@
   }
 
   function wireSettingsAndProfiles() {
+    $("#uiModeSelect").addEventListener("change", (e) => setUiMode(e.target.value));
+    $("#btnUiModeChip").onclick = () => setUiMode(state.uiMode === "simple" ? "advanced" : "simple");
+    $("#btnSimpleBackups").onclick = () => $("#btnBackups").click();
+    $("#btnSimpleDiagnostics").onclick = () => $("#btnCopyDiagnostics").click();
+    $("#btnSimpleFactory").onclick = () => $("#btnFactoryReset").click();
+    $("#btnProfilesExport").onclick = () => $("#btnExportJson").click();
+    $("#btnProfilesImport").onclick = () => {
+      $("#profilesModal").classList.add("hidden");
+      $("#btnImportJson").click();
+    };
     $("#langSelect").addEventListener("change", async (e) => {
       const value = e.target.value || null;
       applyLanguage(value, true);

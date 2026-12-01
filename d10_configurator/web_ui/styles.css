@@ -978,6 +978,15 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.16); }
 .update-banner { border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.10); }
 .backup-actions { display: flex; gap: 6px; }
 
+/* Simple vs advanced interface */
+body.mode-simple .adv-only { display: none !important; }
+body:not(.mode-simple) .simple-only { display: none !important; }
+.ui-mode-chip { margin-top: 8px; width: 100%; background: transparent; border: 1px solid var(--border); color: var(--muted);
+  border-radius: var(--radius-sm); padding: 7px 10px; font-size: 12px; cursor: pointer; }
+.ui-mode-chip:hover { color: var(--text); border-color: var(--border-glow); }
+.settings-actions { margin-top: 10px; flex-wrap: wrap; }
+body.mode-simple .turbo-row { grid-template-columns: 44px 1fr 150px; }
+
 /* Accessibility: respect the OS "reduce motion" setting */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

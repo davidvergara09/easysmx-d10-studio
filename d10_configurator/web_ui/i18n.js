@@ -122,7 +122,7 @@
     "FPS Precisión": "FPS precision",
     "Ágil": "Agile",
     "El mando envía la salida final ya procesada por dead zone y curva": "The controller reports the final output already processed by deadzone and curve",
-    "Salida en vivo (ZM / Ext)": "Live output (DZ / Outer)",
+    "Posición en vivo": "Live position",
     "Arrastra P1 / P2 en la curva": "Drag P1 / P2 on the curve",
     "Invertir Eje X": "Invert X axis",
     "Invertir Eje Y": "Invert Y axis",
@@ -343,6 +343,34 @@
     "La comprobación de actualizaciones solo consulta la página pública de releases de GitHub; no se envía ningún dato tuyo.":
       "The update check only queries GitHub's public releases page; none of your data is sent.",
 
+    // ---- Simple / advanced interface ----
+    "Modo simple": "Simple mode",
+    "Cambiar entre modo simple y avanzado": "Switch between simple and advanced mode",
+    "Modo simple · cambiar": "Simple mode · switch",
+    "Modo avanzado · cambiar": "Advanced mode · switch",
+    "Interfaz": "Interface",
+    "Simple (recomendado)": "Simple (recommended)",
+    "Avanzada (todas las opciones técnicas)": "Advanced (all technical options)",
+    "Listo para configurar": "Ready to configure",
+    "Tienes cambios sin guardar": "You have unsaved changes",
+    "Probando: pulsa «Guardar en el mando» para conservarlo": "Testing: press “Save to controller” to keep it",
+    "Guardado en el mando": "Saved on the controller",
+    "Guardar en el mando": "Save to controller",
+    "Probar sin guardar": "Try without saving",
+    "Guardado en el mando. Se mantiene al apagarlo y en todos los modos.": "Saved on the controller. It stays after power-off and in every mode.",
+    "No se pudieron guardar los cambios en el mando. Revisa el cable y vuelve a intentarlo.":
+      "Couldn't save the changes to the controller. Check the cable and try again.",
+    "Lento (6 Hz)": "Slow (6 Hz)",
+    "Normal (12 Hz)": "Normal (12 Hz)",
+    "Rápido (20 Hz)": "Fast (20 Hz)",
+    "Muy rápido (30 Hz)": "Very fast (30 Hz)",
+    "Zona muerta {l}% / {r}%": "Deadzone {l}% / {r}%",
+    "Sin comprobar": "Not verified",
+    "Restaurar un respaldo": "Restore a backup",
+    "Restablecer de fábrica...": "Factory reset...",
+    "Importar archivo": "Import file",
+    "Exportar borrador actual": "Export current draft",
+
     // ---- Protocol catalog labels (from the Python backend) ----
     "A (Cruz / B en Switch)": "A (Cross / B on Switch)",
     "B (Círculo / A en Switch)": "B (Circle / A on Switch)",
@@ -378,7 +406,8 @@
     // ---- Frequent backend messages ----
     "El mando está actualmente en modo X-Input. Pásalo a D-Input y vuelve a intentarlo.":
       "The controller is currently in X-Input mode. Switch it to D-Input and try again.",
-    "No se detectó el mando en modo D-Input (MI_02).": "The controller was not detected in D-Input mode (MI_02).",
+    "No se encuentra el mando. Conéctalo con el cable y ponlo en modo D-Input (Select + Start 2 s).":
+      "The controller can't be found. Connect it with the cable and switch it to D-Input (Select + Start for 2 s).",
     "Se perdió la conexión con el mando durante el envío. Verifica que siga en modo D-Input.":
       "The connection to the controller was lost while sending. Check that it is still in D-Input mode.",
     "Mando no disponible en modo D-Input": "Controller not available in D-Input mode",

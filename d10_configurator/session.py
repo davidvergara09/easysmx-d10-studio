@@ -479,7 +479,9 @@ class ControllerSession:
                         raise RuntimeError(
                             "El mando está actualmente en modo X-Input. Pásalo a D-Input y vuelve a intentarlo."
                         )
-                    raise RuntimeError("No se detectó el mando en modo D-Input (MI_02).")
+                    raise RuntimeError(
+                        "No se encuentra el mando. Conéctalo con el cable y ponlo en modo D-Input (Select + Start 2 s)."
+                    )
         finally:
             if not self._stop_telem.is_set():
                 self._pause_telem.clear()

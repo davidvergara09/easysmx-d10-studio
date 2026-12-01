@@ -16,7 +16,7 @@
         <div class="brand-badge">D10</div>
         <div class="brand-meta">
           <div class="brand-title">EasySMX D10 <span class="demo-badge hidden" id="demoBadge">MODO DEMO</span></div>
-          <div class="brand-sub" id="fwLabel">Studio USB · MI_02</div>
+          <div class="brand-sub adv-only" id="fwLabel">Studio USB · MI_02</div>
         </div>
       </div>
 
@@ -77,13 +77,14 @@
       </nav>
 
       <div class="sidebar-footer">
-        <div class="shield-pill">
+        <div class="shield-pill adv-only">
           <span class="shield-icon">🛡️</span>
           <div>
             <div class="shield-title">Anti-Brick Activo</div>
             <div class="shield-sub">OTA 0x53 0x11 bloqueado</div>
           </div>
         </div>
+        <button class="ui-mode-chip" id="btnUiModeChip" type="button" title="Cambiar entre modo simple y avanzado">Modo simple</button>
       </div>
     </aside>
 
@@ -253,13 +254,13 @@
                     <div class="macro-list" id="macroStepList"></div>
                     <div class="macro-toolbar">
                       <button class="btn btn-primary btn-sm" id="btnAddMacroStep">+ Añadir paso</button>
-                      <button class="btn btn-subtle btn-sm" id="btnCalibrateButtons">Calibrar botones</button>
-                      <button class="btn btn-secondary btn-sm" id="btnRecordMacro">Grabar macro</button>
+                      <button class="btn btn-subtle btn-sm adv-only" id="btnCalibrateButtons">Calibrar botones</button>
+                      <button class="btn btn-secondary btn-sm adv-only" id="btnRecordMacro">Grabar macro</button>
                       <button class="btn btn-subtle btn-sm" id="btnClearMacro">Vaciar macro</button>
                     </div>
-                    <div class="macro-rec-hint muted" id="macroCalHint">Calibración requerida para grabar macros desde el mando.</div>
-                    <div class="macro-quality-stats hidden" id="macroQualityStats"></div>
-                    <div class="macro-rec-notice">La grabación depende de la tasa de muestreo de telemetría; revisa los tiempos antes de aplicar.</div>
+                    <div class="macro-rec-hint muted adv-only" id="macroCalHint">Calibración requerida para grabar macros desde el mando.</div>
+                    <div class="macro-quality-stats hidden adv-only" id="macroQualityStats"></div>
+                    <div class="macro-rec-notice adv-only">La grabación depende de la tasa de muestreo de telemetría; revisa los tiempos antes de aplicar.</div>
                   </div>
                 </div>
 
@@ -297,7 +298,7 @@
                   <div class="stick-visuals">
                     <div class="canvas-box">
                       <canvas id="lsRingCanvas" width="184" height="184"></canvas>
-                      <span title="El mando envía la salida final ya procesada por dead zone y curva">Salida en vivo (ZM / Ext)</span>
+                      <span title="El mando envía la salida final ya procesada por dead zone y curva">Posición en vivo</span>
                     </div>
                     <div class="canvas-box">
                       <canvas id="lsCurveCanvas" width="184" height="184" class="interactive-curve"></canvas>
@@ -324,7 +325,7 @@
                   <div class="stick-visuals">
                     <div class="canvas-box">
                       <canvas id="rsRingCanvas" width="184" height="184"></canvas>
-                      <span title="El mando envía la salida final ya procesada por dead zone y curva">Salida en vivo (ZM / Ext)</span>
+                      <span title="El mando envía la salida final ya procesada por dead zone y curva">Posición en vivo</span>
                     </div>
                     <div class="canvas-box">
                       <canvas id="rsCurveCanvas" width="184" height="184" class="interactive-curve"></canvas>
@@ -372,7 +373,7 @@
                 </div>
               </div>
 
-              <div class="card" style="padding:11px 16px;">
+              <div class="card adv-only" style="padding:11px 16px;">
                 <div class="card-head" style="margin-bottom:0;">
                   <span class="muted">Intercambio de sticks en firmware (<code>stick_swap_mode</code>, sin comando de escritura verificado): <strong id="stickSwapModeRo">Estándar (0)</strong></span>
                   <span class="badge-chip">Solo lectura</span>
@@ -481,7 +482,7 @@
               </div>
 
               <!-- IMU 6-Axis -->
-              <div class="card">
+              <div class="card adv-only">
                 <div class="card-head">
                   <h2>Sensor IMU 6-Ejes en Vivo</h2>
                   <span class="badge-chip" id="imuStatusBadge">Telemetría MI_02</span>
@@ -503,7 +504,7 @@
               </div>
 
               <!-- USB Mode & Diagnostics -->
-              <div class="card">
+              <div class="card adv-only">
                 <div class="card-head">
                   <h2>Modos X-Input / D-Input y Diagnóstico</h2>
                   <div class="preset-group">
@@ -527,6 +528,11 @@
                   <span class="badge-chip" id="appVersionLbl">v-</span>
                 </div>
                 <div class="settings-grid">
+                  <label class="field-lbl" for="uiModeSelect">Interfaz</label>
+                  <select class="select-input" id="uiModeSelect">
+                    <option value="simple">Simple (recomendado)</option>
+                    <option value="advanced">Avanzada (todas las opciones técnicas)</option>
+                  </select>
                   <label class="field-lbl" for="langSelect">Idioma</label>
                   <select class="select-input" id="langSelect">
                     <option value="">Automático (según Windows)</option>
@@ -544,6 +550,11 @@
                 </div>
                 <div class="muted update-status" id="updateStatusLbl"></div>
                 <p class="muted mb-sm" style="font-size:11px;">La comprobación de actualizaciones solo consulta la página pública de releases de GitHub; no se envía ningún dato tuyo.</p>
+                <div class="preset-group simple-only settings-actions">
+                  <button class="btn btn-subtle btn-sm" id="btnSimpleBackups">Restaurar un respaldo</button>
+                  <button class="btn btn-subtle btn-sm" id="btnSimpleDiagnostics">Copiar diagnóstico</button>
+                  <button class="btn btn-danger-outline btn-sm" id="btnSimpleFactory">Restablecer de fábrica...</button>
+                </div>
               </div>
             </div>
           </section>
@@ -560,7 +571,7 @@
             <button class="btn btn-subtle btn-sm" id="btnCloseVerifyBanner">Cerrar</button>
           </div>
         </div>
-        <div class="verify-diffs-list" id="verifyDiffsList"></div>
+        <div class="verify-diffs-list adv-only" id="verifyDiffsList"></div>
       </div>
 
       <!-- Bottom Unified Action Bar -->
@@ -572,11 +583,11 @@
         </div>
         <div class="action-buttons">
           <button class="btn btn-subtle" id="btnProfiles">Perfiles</button>
-          <button class="btn btn-subtle" id="btnBackups">Respaldos</button>
-          <button class="btn btn-subtle" id="btnExportJson">Exportar JSON</button>
-          <button class="btn btn-subtle" id="btnImportJson">Importar JSON</button>
+          <button class="btn btn-subtle adv-only" id="btnBackups">Respaldos</button>
+          <button class="btn btn-subtle adv-only" id="btnExportJson">Exportar JSON</button>
+          <button class="btn btn-subtle adv-only" id="btnImportJson">Importar JSON</button>
           <input type="file" id="importFileInput" accept=".json" class="hidden" />
-          <button class="btn btn-danger-outline" id="btnFactoryReset">Fábrica...</button>
+          <button class="btn btn-danger-outline adv-only" id="btnFactoryReset">Fábrica...</button>
           <button class="btn btn-secondary" id="btnApplyRam">Aplicar en RAM</button>
           <button class="btn btn-success" id="btnSaveFlash">Guardar en Flash (Permanente)</button>
         </div>
@@ -669,6 +680,8 @@
         </div>
       </div>
       <div class="modal-foot">
+        <button class="btn btn-subtle" id="btnProfilesImport">Importar archivo</button>
+        <button class="btn btn-subtle" id="btnProfilesExport">Exportar borrador actual</button>
         <button class="btn btn-primary" id="btnCloseProfilesFoot">Cerrar</button>
       </div>
     </div>
