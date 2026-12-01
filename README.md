@@ -56,7 +56,8 @@
 - **Python:** 3.10 or newer
 - **UI Runtime:** built-in **Microsoft Edge** (`--app` window with the interactive SVG controller preview). If Edge is
   missing, the app opens in your default browser instead. No third-party Python packages are needed to run it.
-- **Connection:** EasySMX D10 connected over **USB cable** in **D-Input** mode.
+- **Connection:** EasySMX D10 connected over **USB cable** in **D-Input** mode. Wireless configuration is not possible
+  (see [Wireless, Bluetooth and firmware](#wireless-bluetooth-and-firmware)), but settings saved to Flash apply wirelessly too.
 
 ---
 
@@ -100,6 +101,39 @@ The configuration HID interface (`MI_02`, `VID_11C0 & PID_5505`) is only exposed
   ```powershell
   python -m d10_configurator.main
   ```
+
+---
+
+## Wireless, Bluetooth and firmware
+
+**Can I configure the controller over the 2.4 GHz receiver or Bluetooth?** No. Configure it over the USB cable in
+D-Input mode and press **Save to Flash**: the settings are stored in the controller and stay active over the
+receiver, Bluetooth and X-Input.
+
+This was checked with read-only HID scans and a static analysis of the official updaters (never executed). The
+configuration channel only exists on the cable:
+
+| Connection | Shows up on Windows as | Configuration channel |
+| :--- | :--- | :--- |
+| USB cable, D-Input | `VID_11C0 & PID_5505` + vendor interface `MI_02` (UsagePage `0xFFA0`, 64-byte reports) | **Yes** (used by this app) |
+| USB cable, X-Input | Xbox 360 controller (`045E:028E`) | No |
+| Receiver, D-Input | `VID_2345 & PID_E06A`: gamepad + system/consumer keys, no output or feature reports | No |
+| Receiver, X-Input | Xbox 360 controller (`045E:028E`) | No |
+| Bluetooth direct to the PC | Xbox Wireless Controller (`045E:02E0`): gamepad only, no output or feature reports | No |
+
+The controller uses a JieLi AC695X chip (firmware `G560652`, shown as `HW/FW 56.06.52` in the app) and the receiver is a
+JieLi Bluetooth dongle (firmware `G760129`). Adding wireless configuration would require modified firmware for the
+receiver and probably the controller, which this project will not do (brick risk, encrypted vendor firmware).
+
+**Updating the firmware with the official EasySMX tool** (not part of this project; use it at your own risk):
+
+| Device | How to enter update mode |
+| :--- | :--- |
+| Controller | Connect it over USB, then hold **HOME + X + Y** for 3 seconds |
+| Receiver (BT dongle) | Plug it into the PC, then hold its **pairing button** for 5 seconds |
+
+The official updaters flash the chip as a USB storage device using JieLi's update protocol. EasySMX D10 Studio never
+sends firmware or bootloader commands (`CMD 0x53 / 0x11` is hard-blocked).
 
 ---
 

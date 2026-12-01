@@ -7,6 +7,11 @@ the pushed tag as the GitHub Release notes, so every release needs an entry here
 
 ## [Unreleased]
 
+### Added
+- README section **Wireless, Bluetooth and firmware**: how the controller shows up on Windows in each mode,
+  why configuration only works over the USB cable (settings saved to Flash still apply wirelessly), and how to
+  enter update mode for the official EasySMX firmware tool.
+
 ## [1.2.0] - 2026-12-01
 
 ### Added
