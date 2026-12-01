@@ -7,6 +7,8 @@ the pushed tag as the GitHub Release notes, so every release needs an entry here
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-01
+
 ### Added
 - **Simple mode** (new default): a cleaner interface without technical details — no anti-brick badge,
   HID scanner, USB/interface info, IMU raw data, curve point numbers or verification field lists. One
@@ -21,6 +23,7 @@ the pushed tag as the GitHub Release notes, so every release needs an entry here
   enter update mode for the official EasySMX firmware tool.
 
 ### Changed
+- CI uses `actions/checkout@v7` and `actions/setup-python@v7`.
 - Friendlier wording: plain-language status ("Saved on the controller", "You have unsaved changes"), clearer
   error when the controller isn't found, and simple-mode error messages without technical details.
 
@@ -104,7 +107,8 @@ First public release of the 1.1 line (`v1.1.0` and `v1.1.1` were never published
 ### Fixed
 - Edge sign-in popup when opening the app window.
 
-[Unreleased]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.1.3...v1.2.0
 [1.1.3]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.0.2...v1.1.2
