@@ -68,6 +68,9 @@ from .session import (
     configure_studio_logging,
     telemetry_clock,
 )
+from .library import ProfileLibrary
+from .settings import SettingsStore
+from .updates import RELEASES_URL, build_status, check_if_due, fetch_latest_version
 from .verify import build_verification_report
 
 _logger = logging.getLogger(STUDIO_LOGGER_NAME)
@@ -190,6 +193,7 @@ class StudioStateManager:
         logs_dir: Optional[pathlib.Path] = None,
         hid_scan_fn: Optional[Callable[..., List[Dict[str, Any]]]] = None,
         demo_mode: bool = False,
+        update_fetch: Optional[Callable[[], str]] = None,
     ) -> None:
         self._lock = threading.RLock()
         self.demo_mode = bool(demo_mode)
@@ -200,6 +204,7 @@ class StudioStateManager:
         self.dirty_flash = False
         self.last_error: Optional[str] = None
         self.last_verification: Optional[Dict[str, Any]] = None
+        self.last_apply: Optional[Dict[str, Any]] = None
         self.event_seq = 0
         self.last_event_kind: str = "init"
         self.last_heartbeat = time.monotonic()
@@ -210,6 +215,19 @@ class StudioStateManager:
             backups_dir=backups_dir,
         )
         self._cal_store = CalibrationStore(self.session.backup_manager.backups_dir)
+        app_dir = self.session.backup_manager.backups_dir.parent
+        self.library = ProfileLibrary(app_dir / "profiles")
+        self.settings = SettingsStore(app_dir / "settings.json")
+        self._update_fetch = update_fetch or (
+            lambda: fetch_latest_version(user_agent=f"EasySMX-D10-Studio/{__version__}")
+        )
+        cached = self.settings.get("latest_release") or {}
+        self.update_status: Dict[str, Any] = build_status(
+            __version__,
+            cached.get("version") if isinstance(cached, dict) else None,
+            bool(self.settings.get("update_check")),
+            float(self.settings.get("last_update_check") or 0.0),
+        )
         self._cal_idle_samples: List[TelemetrySample] = []
         self._cal_bindings: Dict[int, ButtonBinding] = {}
         self._cal_skipped: List[int] = []
@@ -231,6 +249,35 @@ class StudioStateManager:
         threading.Thread(target=self.reconnect, daemon=True).start()
         self._watcher_thread = threading.Thread(target=self._watch_loop, daemon=True)
         self._watcher_thread.start()
+        if not self.demo_mode:
+            threading.Thread(target=self.check_updates, daemon=True).start()
+
+    def check_updates(self, force: bool = False) -> Dict[str, Any]:
+        status = check_if_due(__version__, self.settings, fetch=self._update_fetch, force=force)
+        if status.get("error"):
+            _logger.info("Comprobación de actualizaciones fallida: %s", status["error"])
+        with self._lock:
+            self.event_seq += 1
+            self.update_status = status
+            return dict(status)
+
+    def update_settings(self, changes: Dict[str, Any]) -> Dict[str, Any]:
+        allowed = {k: changes[k] for k in ("update_check", "language") if k in changes}
+        public = self.settings.update(**allowed)
+        with self._lock:
+            self.update_status = dict(self.update_status, enabled=public["update_check"])
+        if allowed.get("update_check") is True and not self.demo_mode:
+            threading.Thread(target=self.check_updates, daemon=True).start()
+        return {"settings": public, "update": self.update_status}
+
+    def open_release_page(self) -> Dict[str, Any]:
+        url = self.update_status.get("url") or f"{RELEASES_URL}/latest"
+        if not str(url).startswith(RELEASES_URL + "/"):
+            raise ValueError("URL de release inválida")
+        import webbrowser
+
+        webbrowser.open(url)
+        return {"ok": True}
 
     def stop(self) -> None:
         self.stop_event.set()
@@ -307,12 +354,16 @@ class StudioStateManager:
                 "dirty_ram": self.dirty_ram,
                 "dirty_flash": self.dirty_flash,
                 "verification": self.last_verification,
+                "last_apply": self.last_apply,
                 "calibration": self.calibration_status(),
                 "recording": self.recording_status(),
                 "event_seq": self.event_seq,
                 "last_event": self.last_event_kind,
                 "error": self.last_error,
                 "catalog": _spec_catalog(),
+                "app_version": __version__,
+                "settings": self.settings.public(),
+                "update": self.update_status,
             }
 
     def update_draft(self, prof_dict: Dict[str, Any]) -> None:
@@ -349,12 +400,13 @@ class StudioStateManager:
             _logger.warning("No se pudo releer el perfil tras escritura para verificación: %s", exc)
             return build_verification_report(expected, None, read_error=str(exc))
 
-    def apply_ram(self, prof_dict: Dict[str, Any]) -> Dict[str, Any]:
+    def apply_ram(self, prof_dict: Dict[str, Any], full_write: bool = False) -> Dict[str, Any]:
         prof = _profile_from_dict(prof_dict)
-        self.session.apply_profile(prof, save_flash=False)
+        summary = self.session.apply_profile(prof, save_flash=False, full_write=full_write)
         ver = self._verify_ram_against(prof)
         with self._lock:
             self.profile = prof
+            self.last_apply = summary
             self.last_verification = ver
             self.dirty_ram = ver.get("ok") is False
             self.dirty_flash = True
@@ -363,7 +415,9 @@ class StudioStateManager:
 
     def save_flash(self, prof_dict: Dict[str, Any], force: bool = False) -> Dict[str, Any]:
         prof = _profile_from_dict(prof_dict)
-        self.session.apply_profile(prof, save_flash=False)
+        summary = self.session.apply_profile(prof, save_flash=False)
+        with self._lock:
+            self.last_apply = summary
         ver = self._verify_ram_against(prof)
         if ver.get("ok") is False and not force:
             with self._lock:
@@ -733,6 +787,28 @@ class StudioStateManager:
             self.last_error = None
             return self.snapshot()
 
+    def list_profiles(self) -> Dict[str, Any]:
+        return {"profiles": self.library.list()}
+
+    def save_named_profile(self, name: Any, prof_dict: Any) -> Dict[str, Any]:
+        if not isinstance(prof_dict, dict):
+            raise ValueError("Campo 'profile' inválido o ausente")
+        saved = self.library.save(name, _profile_from_dict(prof_dict))
+        return {"saved": saved, "profiles": self.library.list()}
+
+    def load_named_profile(self, profile_id: Any) -> Dict[str, Any]:
+        prof = self.library.load(profile_id)
+        with self._lock:
+            self.profile = prof
+            self.dirty_ram = True
+            self.dirty_flash = True
+            self.last_error = None
+            return self.snapshot()
+
+    def delete_named_profile(self, profile_id: Any) -> Dict[str, Any]:
+        self.library.delete(profile_id)
+        return {"profiles": self.library.list()}
+
     def diagnostics(self, auth_token: str = "") -> Dict[str, Any]:
         secrets_to_scrub = (auth_token,) if auth_token else ()
         with self._lock:
@@ -1037,6 +1113,10 @@ class _StudioHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, self.server.state.telemetry_packet(after))
                 return
 
+            if rel == "/api/profiles":
+                self._send_json(HTTPStatus.OK, self.server.state.list_profiles())
+                return
+
             if rel == "/api/backups":
                 self._send_json(HTTPStatus.OK, self.server.state.list_backups())
                 return
@@ -1125,7 +1205,10 @@ class _StudioHandler(BaseHTTPRequestHandler):
                 prof_obj = body.get("profile")
                 if not isinstance(prof_obj, dict):
                     raise ValueError("Campo 'profile' inválido o ausente")
-                self._send_json(HTTPStatus.OK, self.server.state.apply_ram(prof_obj))
+                self._send_json(
+                    HTTPStatus.OK,
+                    self.server.state.apply_ram(prof_obj, full_write=bool(body.get("full", False))),
+                )
             elif rel == "/api/save_flash":
                 prof_obj = body.get("profile")
                 if not isinstance(prof_obj, dict):
@@ -1176,6 +1259,21 @@ class _StudioHandler(BaseHTTPRequestHandler):
             elif rel == "/api/validate_import":
                 prof = _profile_from_dict(body)
                 self._send_json(HTTPStatus.OK, {"profile": _profile_to_dict(prof)})
+            elif rel == "/api/settings":
+                self._send_json(HTTPStatus.OK, self.server.state.update_settings(body))
+            elif rel == "/api/update_check":
+                self._send_json(HTTPStatus.OK, {"update": self.server.state.check_updates(force=True)})
+            elif rel == "/api/open_release":
+                self._send_json(HTTPStatus.OK, self.server.state.open_release_page())
+            elif rel == "/api/profiles/save":
+                self._send_json(
+                    HTTPStatus.OK,
+                    self.server.state.save_named_profile(body.get("name"), body.get("profile")),
+                )
+            elif rel == "/api/profiles/load":
+                self._send_json(HTTPStatus.OK, self.server.state.load_named_profile(body.get("id")))
+            elif rel == "/api/profiles/delete":
+                self._send_json(HTTPStatus.OK, self.server.state.delete_named_profile(body.get("id")))
             elif rel == "/api/restore_backup":
                 self._send_json(
                     HTTPStatus.OK, self.server.state.restore_backup(body.get("name"))

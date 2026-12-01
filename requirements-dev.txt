@@ -1,0 +1,4 @@
+# Build the portable .exe (scripts/build_exe.py)
+pyinstaller>=6.0
+# Regenerate assets/icon.ico and the window favicon (scripts/make_icon.py)
+pillow>=10.0.0

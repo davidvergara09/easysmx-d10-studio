@@ -1,4 +1,4 @@
-"""Desktop application launcher for EasySMX D10 Studio (Edge App shell + Tkinter fallback)."""
+"""Desktop application launcher for EasySMX D10 Studio (Edge App window, browser fallback)."""
 
 from __future__ import annotations
 
@@ -98,6 +98,7 @@ def cleanup_legacy_temp_profiles(temp_root: Optional[Path] = None) -> int:
 
 SINGLE_INSTANCE_MUTEX = "Local\\EasySMX_D10_Studio_SingleInstance"
 APP_WINDOW_TITLE = "EasySMX D10 Studio"
+EDGE_WINDOW_CLASS = "Chrome_WidgetWin_1"
 _ERROR_ALREADY_EXISTS = 183
 
 
@@ -144,7 +145,9 @@ def _focus_existing_window_or_notify() -> None:
         import ctypes
 
         user32 = ctypes.WinDLL("user32", use_last_error=True)
-        hwnd = user32.FindWindowW(None, APP_WINDOW_TITLE)
+        # Match the Edge/Chromium window class too: the Windows shell keeps proxy windows
+        # (Windows.Internal.Shell.TabProxyWindow) with the same title for Alt+Tab.
+        hwnd = user32.FindWindowW(EDGE_WINDOW_CLASS, APP_WINDOW_TITLE)
         if hwnd:
             user32.ShowWindow(hwnd, 9)  # SW_RESTORE
             user32.SetForegroundWindow(hwnd)
@@ -268,7 +271,6 @@ def _should_stop_waiting(
 
 
 def launch_studio_app(
-    force_tk: bool = False,
     demo: bool = False,
     demo_fail_after: Optional[int] = None,
 ) -> int:
@@ -280,22 +282,17 @@ def launch_studio_app(
             _focus_existing_window_or_notify()
             return 0
     try:
-        return _run_studio(force_tk=force_tk, demo=demo, demo_fail_after=demo_fail_after)
+        return _run_studio(demo=demo, demo_fail_after=demo_fail_after)
     finally:
         if instance_lock is not None:
             instance_lock.release()
 
 
 def _run_studio(
-    force_tk: bool,
     demo: bool,
     demo_fail_after: Optional[int],
 ) -> int:
-    edge_exe = None if force_tk else find_edge_executable()
-    if edge_exe is None and (force_tk or not demo):
-        from .ui import run_app
-
-        return run_app()
+    edge_exe = find_edge_executable()
 
     cleanup_legacy_temp_profiles()
 
@@ -320,8 +317,10 @@ def _run_studio(
             cmd = _build_edge_app_cmd(edge_exe, str(profile_dir), url)
             proc = subprocess.Popen(cmd)
         else:
-            # Cross-platform --demo fallback when MS Edge is unavailable (Linux/macOS)
-            print(f"EasySMX D10 Studio (MODO DEMO) disponible en: {url}", flush=True)
+            # No Microsoft Edge (rare on Windows 10/11, normal on Linux/macOS demo):
+            # open the default browser; closing the tab ends the app via /api/bye.
+            _logger.warning("Microsoft Edge no encontrado; se abre el navegador predeterminado")
+            print(f"EasySMX D10 Studio disponible en: {url}", flush=True)
             try:
                 webbrowser.open(url)
             except Exception:

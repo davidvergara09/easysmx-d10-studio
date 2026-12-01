@@ -130,7 +130,10 @@ class VerifyTests(unittest.TestCase):
             try:
                 mgr.reconnect()
                 tr.fail_read_after_writes = True
-                snap = mgr.apply_ram(mgr.snapshot()["profile"])
+                prof = mgr.snapshot()["profile"]
+                # Change something: identical profiles produce no writes (diff-only apply).
+                prof["rumble"]["left"] = 40 if prof["rumble"]["left"] != 40 else 60
+                snap = mgr.apply_ram(prof)
                 self.assertIsNone(snap["verification"]["ok"])
                 self.assertTrue(snap["verification"]["error"])
             finally:

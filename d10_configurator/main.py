@@ -14,11 +14,6 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         description="EasySMX D10 Studio (Configurador USB/HID en modo D-Input)",
     )
     parser.add_argument(
-        "--tk",
-        action="store_true",
-        help="Forzar interfaz clásica Tkinter en lugar de Edge --app.",
-    )
-    parser.add_argument(
         "--demo",
         action="store_true",
         help="Arrancar en modo simulación sin mando físico ni llamadas HID Win32.",
@@ -45,7 +40,6 @@ def main(argv: Optional[list[str]] = None) -> int:
     from d10_configurator.desktop import launch_studio_app
 
     return launch_studio_app(
-        force_tk=args.tk,
         demo=args.demo,
         demo_fail_after=args.demo_fail_after,
     )

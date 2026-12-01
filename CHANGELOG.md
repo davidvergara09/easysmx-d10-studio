@@ -7,6 +7,24 @@ the pushed tag as the GitHub Release notes, so every release needs an entry here
 
 ## [Unreleased]
 
+### Added
+- English interface: the app follows the Windows language and can be switched between Spanish and
+  English in **Rumble, Turbo & IMU → App settings** (*Vibración, Turbo e IMU → Ajustes de la aplicación*).
+- Named profile library (**Perfiles** button): save the current draft under a name, load or delete it later.
+- Optional update notice: once a day the app checks GitHub's public releases page and shows a banner
+  when a newer version exists. Can be turned off; no personal data is sent.
+
+### Changed
+- **Apply to RAM** reads the controller first and only sends the settings that changed (a few
+  commands instead of ~45), and the toast says how many changes were sent. Reading the live state
+  also catches changes made with on-controller button combos.
+- The app no longer needs any third-party Python package to run; Pillow and PyInstaller moved to
+  `requirements-dev.txt`, so the `.exe` no longer bundles Tkinter or Pillow.
+
+### Removed
+- The old Tkinter fallback interface (`--tk`), which lacked verification, backups, calibration and the
+  macro recorder. If Microsoft Edge is missing, the app now opens in the default browser.
+
 ## [1.1.3] - 2026-12-01
 
 ### Added

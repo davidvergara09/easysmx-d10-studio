@@ -73,6 +73,8 @@
     $$('input[type="range"]').forEach(updateRangeFill);
   }
 
+  const tx = (key, vars) => window.D10I18n.tx(key, vars);
+
   const STUDIO_TOKEN =
     document.querySelector('meta[name="studio-token"]')?.getAttribute("content") || "";
 
@@ -83,7 +85,7 @@
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = new Error(data.error || "Error de comunicación");
+      const err = new Error(tx(data.error || "Error de comunicación"));
       err.status = res.status;
       err.data = data;
       throw err;
@@ -102,7 +104,7 @@
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = new Error(data.error || "Error de comunicación");
+      const err = new Error(tx(data.error || "Error de comunicación"));
       err.status = res.status;
       err.data = data;
       throw err;
@@ -113,7 +115,7 @@
   function showToast(msg, kind = "info") {
     const box = document.createElement("div");
     box.className = "toast " + (kind === "err" ? "err" : kind === "ok" ? "ok" : "");
-    box.textContent = msg;
+    box.textContent = tx(msg);
     $("#toastContainer").appendChild(box);
     setTimeout(() => box.remove(), 3400);
   }
@@ -193,24 +195,24 @@
 
     if (state.connected) {
       dot.className = "status-dot ok";
-      title.textContent = "D-Input Conectado";
-      sub.textContent = "Interfaz MI_02 activa";
+      title.textContent = tx("D-Input Conectado");
+      sub.textContent = tx("Interfaz MI_02 activa");
       banner.classList.add("hidden");
     } else if (state.mode === "xinput") {
       dot.className = "status-dot warn";
-      title.textContent = "Modo X-Input";
-      sub.textContent = "Esperando retorno a D-Input";
-      $("#bannerTitle").textContent = "Mando detectado en modo X-Input (Xbox 360)";
+      title.textContent = tx("Modo X-Input");
+      sub.textContent = tx("Esperando retorno a D-Input");
+      $("#bannerTitle").textContent = tx("Mando detectado en modo X-Input (Xbox 360)");
       $("#bannerDesc").textContent =
-        "En X-Input el firmware oculta el puerto HID. Tus cambios en pantalla se mantienen: cambia a D-Input (Select + Start 2s o switch trasero) y Studio reconectará automáticamente.";
+        tx("En X-Input el firmware oculta el puerto HID. Tus cambios en pantalla se mantienen: cambia a D-Input (Select + Start 2s o switch trasero) y Studio reconectará automáticamente.");
       banner.classList.remove("hidden");
     } else {
       dot.className = "status-dot err";
-      title.textContent = "Desconectado";
-      sub.textContent = "Conecta tu EasySMX D10 por USB";
-      $("#bannerTitle").textContent = "Mando no detectado en D-Input";
+      title.textContent = tx("Desconectado");
+      sub.textContent = tx("Conecta tu EasySMX D10 por USB");
+      $("#bannerTitle").textContent = tx("Mando no detectado en D-Input");
       $("#bannerDesc").textContent =
-        snap.error || "Conecta el EasySMX D10 por USB y cambia a D-Input para leer o guardar cambios (reconexión automática activa).";
+        tx(snap.error || "Conecta el EasySMX D10 por USB y cambia a D-Input para leer o guardar cambios (reconexión automática activa).");
       banner.classList.remove("hidden");
     }
 
@@ -220,8 +222,8 @@
     $("#battBar").style.width = batt != null ? `${batt}%` : "0%";
 
     $("#usbDiagBox").textContent = state.usb_instances.length
-      ? `Modo detectado: ${state.mode}\n` + state.usb_instances.join("\n")
-      : `Modo detectado: ${state.mode}\nNingún VID EasySMX D10 detectado.`;
+      ? tx("Modo detectado: {mode}", { mode: state.mode }) + "\n" + state.usb_instances.join("\n")
+      : tx("Modo detectado: {mode}", { mode: state.mode }) + "\n" + tx("Ningún VID EasySMX D10 detectado.");
 
     $("#btnApplyRam").disabled = state.busy || !state.connected;
     $("#btnSaveFlash").disabled = state.busy || !state.connected;
@@ -236,19 +238,19 @@
     const txt = $("#syncText");
     if (state.dirty_ram) {
       dot.className = "sync-dot pending";
-      txt.textContent = "Cambios pendientes de aplicar al mando";
+      txt.textContent = tx("Cambios pendientes de aplicar al mando");
     } else if (state.dirty_flash) {
       dot.className = "sync-dot ram";
-      txt.textContent = "Activo en RAM (pulsa Guardar en Flash para conservarlo al apagar)";
+      txt.textContent = tx("Activo en RAM (pulsa Guardar en Flash para conservarlo al apagar)");
     } else {
       dot.className = "sync-dot";
-      txt.textContent = "Sincronizado con el mando";
+      txt.textContent = tx("Sincronizado con el mando");
     }
   }
 
   // ---- Back Buttons & Remaps ----
   function getBackSummary(code) {
-    if (!state.profile) return "Libre";
+    if (!state.profile) return tx("Libre");
     const keyStr = String(code);
     const mac = state.profile.macros?.[keyStr];
     if (mac && mac.steps && mac.steps.length > 0) {
@@ -256,10 +258,10 @@
         const names = mac.steps[0].buttons.map((c) => btnSpecByCode(c)?.short || "?");
         return "→ " + names.join("+");
       }
-      return `Macro (${mac.steps.length}p)`;
+      return tx("Macro ({n}p)", { n: mac.steps.length });
     }
     const dst = state.profile.remaps?.[keyStr] ?? code;
-    if (dst === code) return "Libre";
+    if (dst === code) return tx("Libre");
     return "→ " + (btnSpecByCode(dst)?.short || "?");
   }
 
@@ -289,8 +291,8 @@
     const quickHost = $("#quickButtonSelector");
     quickHost.innerHTML = "";
     [
-      { id: "M2", lbl: "M2 (Tras. Izq)" },
-      { id: "M1", lbl: "M1 (Tras. Der)" },
+      { id: "M2", lbl: tx("M2 (Tras. Izq)") },
+      { id: "M1", lbl: tx("M1 (Tras. Der)") },
       ...state.catalog.standard_buttons.map((b) => ({ id: b.key, lbl: b.short, code: b.code })),
     ].forEach((item) => {
       const chip = document.createElement("button");
@@ -319,7 +321,7 @@
       const keyStr = String(code);
       $("#editCtrlBadge").textContent = cid;
       $("#editCtrlTitle").textContent =
-        cid === "M1" ? "Palanca Trasera M1 (Derecha al voltear)" : "Palanca Trasera M2 (Izquierda al voltear)";
+        cid === "M1" ? tx("Palanca Trasera M1 (Derecha al voltear)") : tx("Palanca Trasera M2 (Izquierda al voltear)");
 
       const mode = getBackMode(code);
       $$("#backModeSeg .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
@@ -335,7 +337,7 @@
         const btn = document.createElement("button");
         btn.className = "pad-key-btn" + (curTarget === b.code && mode === "remap" ? " selected" : "");
         btn.textContent = b.short;
-        btn.title = b.label;
+        btn.title = tx(b.label);
         btn.onclick = () => {
           delete state.backModeOverride[keyStr];
           state.profile.remaps[keyStr] = b.code;
@@ -371,8 +373,8 @@
         chordGrid.appendChild(btn);
       });
       $("#chordSummaryLbl").textContent = chordSet.size
-        ? "Combo: " + Array.from(chordSet).map((c) => btnSpecByCode(c)?.short).join(" + ")
-        : "Selecciona 2 o más botones simultáneos";
+        ? tx("Combo: ") + Array.from(chordSet).map((c) => btnSpecByCode(c)?.short).join(" + ")
+        : tx("Selecciona 2 o más botones simultáneos");
 
       // Macro trigger + list
       const trigSel = $("#macroTriggerSelect");
@@ -380,7 +382,7 @@
       state.catalog.macro_trigger_modes.forEach((t) => {
         const opt = document.createElement("option");
         opt.value = t.id;
-        opt.textContent = t.label;
+        opt.textContent = tx(t.label);
         opt.selected = (mac.trigger_mode ?? 1) === t.id;
         trigSel.appendChild(opt);
       });
@@ -394,18 +396,18 @@
       stepList.innerHTML = "";
       const steps = mac.steps || [];
       if (!steps.length) {
-        stepList.innerHTML = `<div class="empty-hint">Sin pasos aún. Pulsa "+ Añadir paso" para grabar la secuencia.</div>`;
+        stepList.innerHTML = `<div class="empty-hint">${tx('Sin pasos aún. Pulsa "+ Añadir paso" para grabar la secuencia.')}</div>`;
       } else {
         steps.forEach((st, idx) => {
           const row = document.createElement("div");
           row.className = "macro-step-row";
           const names = st.buttons.map((c) => btnSpecByCode(c)?.short || "?").join(" + ");
           row.innerHTML = `
-            <div class="macro-step-info"><span>${idx + 1}. </span><strong>${names}</strong> · Puls ${st.hold_ms}ms · Esp ${st.wait_ms}ms</div>
+            <div class="macro-step-info"><span>${idx + 1}. </span><strong>${names}</strong> · ${tx("Puls")} ${st.hold_ms}ms · ${tx("Esp")} ${st.wait_ms}ms</div>
             <div class="macro-step-btns">
               <button class="mini-icon-btn" data-act="up">↑</button>
               <button class="mini-icon-btn" data-act="dn">↓</button>
-              <button class="mini-icon-btn" data-act="edit">Editar</button>
+              <button class="mini-icon-btn" data-act="edit">${tx("Editar")}</button>
               <button class="mini-icon-btn" data-act="del">×</button>
             </div>`;
           row.querySelector('[data-act="up"]').onclick = () => moveMacroStep(code, idx, -1);
@@ -432,8 +434,8 @@
       const dstCode = state.profile.remaps[srcStr] ?? spec.code;
 
       $("#editCtrlBadge").textContent = spec.short;
-      $("#editCtrlTitle").textContent = spec.label;
-      $("#stdRemapDesc").textContent = `Cuando pulses físicamente "${spec.short}", el mando emitirá:`;
+      $("#editCtrlTitle").textContent = tx(spec.label);
+      $("#stdRemapDesc").textContent = tx('Cuando pulses físicamente "{btn}", el mando emitirá:', { btn: spec.short });
 
       const stdGrid = $("#stdTargetGrid");
       stdGrid.innerHTML = "";
@@ -441,7 +443,7 @@
         const btn = document.createElement("button");
         btn.className = "pad-key-btn" + (dst.code === dstCode ? " selected" : "");
         btn.textContent = dst.short;
-        btn.title = dst.label;
+        btn.title = tx(dst.label);
         btn.onclick = () => {
           state.profile.remaps[srcStr] = dst.code;
           markDirty();
@@ -471,7 +473,7 @@
       }
     });
     if (!changes) {
-      tagsHost.innerHTML = `<span class="muted">Todos los botones frontales están en 1:1 original</span>`;
+      tagsHost.innerHTML = `<span class="muted">${tx("Todos los botones frontales están en 1:1 original")}</span>`;
     }
   }
 
@@ -495,7 +497,7 @@
     const existing = editIdx >= 0 ? mac.steps[editIdx] : { buttons: [0xa0], hold_ms: 50, wait_ms: 50 };
     const chosen = new Set(existing.buttons);
 
-    $("#macroModalTitle").textContent = editIdx >= 0 ? `Editar paso ${editIdx + 1}` : "Nuevo paso de macro";
+    $("#macroModalTitle").textContent = editIdx >= 0 ? tx("Editar paso {n}", { n: editIdx + 1 }) : tx("Nuevo paso de macro");
     $("#macroHoldInput").value = Math.max(10, existing.hold_ms);
     $("#macroWaitInput").value = Math.max(10, existing.wait_ms);
 
@@ -555,7 +557,7 @@
       STICK_SLIDERS_DEF.forEach(([fld, lbl, lo, hi, sfx]) => {
         const row = document.createElement("div");
         row.className = "slider-row";
-        row.innerHTML = `<span>${lbl}</span><input type="range" min="${lo}" max="${hi}" data-st="${key}" data-fld="${fld}"><span class="val-pill" id="${key}_${fld}_val">10${sfx}</span>`;
+        row.innerHTML = `<span data-i18n-key="${lbl}">${tx(lbl)}</span><input type="range" min="${lo}" max="${hi}" data-st="${key}" data-fld="${fld}"><span class="val-pill" id="${key}_${fld}_val">10${sfx}</span>`;
         const inp = row.querySelector("input");
         inp.addEventListener("input", () => {
           const val = clamp(safeInt(inp.value, lo), lo, hi);
@@ -643,7 +645,7 @@
     const swapEl = $("#stickSwapModeRo");
     if (swapEl) {
       const sw = Number(state.profile.stick_swap_mode || 0);
-      swapEl.textContent = sw ? `Intercambiado (${sw}) · Solo lectura` : "Estándar (0) · Solo lectura";
+      swapEl.textContent = sw ? tx("Intercambiado ({n}) · Solo lectura", { n: sw }) : tx("Estándar (0) · Solo lectura");
     }
   }
 
@@ -905,7 +907,7 @@
     (state.catalog?.rgb_presets || []).forEach((p) => {
       const btn = document.createElement("button");
       btn.className = "swatch-dot";
-      btn.title = p.name;
+      btn.title = tx(p.name);
       btn.style.background = `rgb(${p.r}, ${p.g}, ${p.b})`;
       btn.onclick = () => {
         const rgb = state.profile.rgb;
@@ -964,7 +966,7 @@
       const sel = row.querySelector("select");
       modes.forEach((m) => {
         const o = document.createElement("option");
-        o.value = m.id; o.textContent = m.label;
+        o.value = m.id; o.textContent = tx(m.label); o.dataset.i18nKey = m.label;
         sel.appendChild(o);
       });
       const rate = row.querySelector("input");
@@ -1062,8 +1064,8 @@
     if (gyroEl) {
       const bytes = Array.isArray(state.profile.gyro_raw) ? state.profile.gyro_raw : [];
       gyroEl.textContent = bytes.length
-        ? "gyro_raw (Solo lectura): " + bytes.map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(" ")
-        : "gyro_raw (Solo lectura): sin datos";
+        ? tx("gyro_raw (Solo lectura): ") + bytes.map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join(" ")
+        : tx("gyro_raw (Solo lectura): sin datos");
     }
   }
 
@@ -1079,12 +1081,12 @@
       const c = Number(k);
       if (c > 2 && c !== v) remCount++;
     });
-    $("#qcRemapCount").textContent = remCount ? `${remCount} botones reasignados` : "Mapeo estándar activo";
+    $("#qcRemapCount").textContent = remCount ? tx("{n} botones reasignados", { n: remCount }) : tx("Mapeo estándar activo");
 
     const rgb = state.profile.rgb;
-    const modeName = (state.catalog?.rgb_modes || []).find((m) => m.id === rgb.mode)?.label.split(" ")[0] || "RGB";
-    $("#qcRgbSummary").textContent = rgb.enabled ? `${modeName} · ${rgb.brightness}%` : "Apagado";
-    $("#qcRgbSub").textContent = `Velocidad: ${rgb.speed}%`;
+    const modeName = (state.catalog?.rgb_modes || []).find((m) => m.id === rgb.mode)?.label || "RGB";
+    $("#qcRgbSummary").textContent = rgb.enabled ? `${tx(modeName).split(" (")[0]} · ${rgb.brightness}%` : tx("Apagado");
+    $("#qcRgbSub").textContent = tx("Velocidad: {n}%", { n: rgb.speed });
     $("#qcRgbDot").style.background = rgb.enabled
       ? (rgb.mode === 2 ? "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" : `rgb(${rgb.r},${rgb.g},${rgb.b})`)
       : "#334155";
@@ -1092,7 +1094,7 @@
     const ls = state.profile.left_stick, rs = state.profile.right_stick;
     $("#qcStickSummary").textContent = `LS ZM ${ls.inner_deadzone}% · RS ZM ${rs.inner_deadzone}%`;
     $("#qcTrigSummary").textContent = `LT ${state.profile.left_trigger.min_deadzone}–${state.profile.left_trigger.max_limit}% · RT ${state.profile.right_trigger.min_deadzone}–${state.profile.right_trigger.max_limit}%`;
-    $("#qcRumbleSummary").textContent = `Izq. ${state.profile.rumble.left}% · Der. ${state.profile.rumble.right}%`;
+    $("#qcRumbleSummary").textContent = tx("Izq. {l}% · Der. {r}%", { l: state.profile.rumble.left, r: state.profile.rumble.right });
   }
 
   function renderVerificationUI(ver, forceOption = false, expandBanner = false) {
@@ -1112,28 +1114,28 @@
     const diffs = Array.isArray(ver.diffs) ? ver.diffs : [];
     if (ver.ok === true) {
       badge.className = "verify-badge ok";
-      badge.textContent = "Verificado ✔";
+      badge.textContent = tx("Verificado ✔");
     } else if (ver.ok === false) {
       badge.className = "verify-badge warn";
-      badge.textContent = `Diferencias detectadas (${diffs.length})`;
+      badge.textContent = tx("Diferencias detectadas ({n})", { n: diffs.length });
     } else {
       badge.className = "verify-badge muted";
-      badge.textContent = "Sin relectura RAM";
+      badge.textContent = tx("Sin relectura RAM");
     }
 
     $("#verifyBannerTitle").textContent =
       ver.ok === false
-        ? `Diferencias detectadas tras verificar (${diffs.length})`
+        ? tx("Diferencias detectadas tras verificar ({n})", { n: diffs.length })
         : ver.ok === null
-          ? `Advertencia de verificación: ${ver.error || "No se pudo releer"}`
-          : "Verificación completada sin diferencias";
+          ? tx("Advertencia de verificación: {e}", { e: tx(ver.error || "No se pudo releer") })
+          : tx("Verificación completada sin diferencias");
 
     btnForce.classList.toggle("hidden", !forceOption);
     list.innerHTML = "";
     if (!diffs.length) {
       const p = document.createElement("div");
       p.className = "muted";
-      p.textContent = ver.error || "Todos los parámetros comparables coinciden con el mando.";
+      p.textContent = tx(ver.error || "Todos los parámetros comparables coinciden con el mando.");
       list.appendChild(p);
     } else {
       diffs.forEach((d) => {
@@ -1142,9 +1144,9 @@
         const c1 = document.createElement("code");
         c1.textContent = `${d.section}.${d.field}`;
         const c2 = document.createElement("span");
-        c2.textContent = `Esperado: ${JSON.stringify(d.expected)}`;
+        c2.textContent = tx("Esperado: {v}", { v: JSON.stringify(d.expected) });
         const c3 = document.createElement("span");
-        c3.textContent = `Leído: ${JSON.stringify(d.actual)}`;
+        c3.textContent = tx("Leído: {v}", { v: JSON.stringify(d.actual) });
         const c4 = document.createElement("span");
         c4.className = "muted";
         c4.textContent = d.section;
@@ -1155,7 +1157,7 @@
     if (Array.isArray(ver.skipped) && ver.skipped.length) {
       const sk = document.createElement("div");
       sk.className = "verify-skipped-note";
-      sk.textContent = `Campos omitidos en comparación: ${ver.skipped.join(", ")}`;
+      sk.textContent = tx("Campos omitidos en comparación: {v}", { v: ver.skipped.join(", ") });
       list.appendChild(sk);
     }
     if (expandBanner) {
@@ -1175,11 +1177,11 @@
     if (isRec) {
       const elapsed = Number(rec.elapsed_s || 0).toFixed(1);
       const maxS = Number(rec.max_seconds || 30);
-      recBtn.textContent = `Detener grabación (${elapsed}s / ${maxS}s)`;
+      recBtn.textContent = tx("Detener grabación ({e}s / {m}s)", { e: elapsed, m: maxS });
       recBtn.classList.add("macro-rec-active");
       recBtn.disabled = false;
     } else {
-      recBtn.textContent = "Grabar macro";
+      recBtn.textContent = tx("Grabar macro");
       recBtn.classList.remove("macro-rec-active");
       recBtn.disabled = !state.connected || !calValid;
     }
@@ -1187,11 +1189,11 @@
     if (calValid) {
       const warnSuffix =
         Array.isArray(cal.warnings) && cal.warnings.length
-          ? ` · Aviso: ${cal.warnings.join(" ")}`
+          ? ` · ${tx("Aviso:")} ${cal.warnings.map((w) => tx(w)).join(" ")}`
           : "";
-      hint.textContent = `Calibración lista (${cal.calibrated_count}/${cal.total_count} botones)${warnSuffix}`;
+      hint.textContent = tx("Calibración lista ({a}/{b} botones)", { a: cal.calibrated_count, b: cal.total_count }) + warnSuffix;
     } else {
-      hint.textContent = cal?.reason || "Sin calibrar: pulsa «Calibrar botones» antes de grabar.";
+      hint.textContent = tx(cal?.reason || "Sin calibrar: pulsa «Calibrar botones» antes de grabar.");
     }
     if (rec?.last_result) {
       renderRecordingQualityUI(rec.last_result);
@@ -1207,8 +1209,8 @@
       return;
     }
     const baseTxt =
-      `Muestreo: ${q.sample_rate_hz} muestras/s · Máx. intervalo: ${q.max_gap_ms} ms · Huecos (>20 ms): ${q.gap_count}`;
-    el.textContent = q.warning ? `${baseTxt} — ${q.warning}` : baseTxt;
+      tx("Muestreo: {a} muestras/s · Máx. intervalo: {b} ms · Huecos (>20 ms): {c}", { a: q.sample_rate_hz, b: q.max_gap_ms, c: q.gap_count });
+    el.textContent = q.warning ? `${baseTxt} — ${tx(q.warning)}` : baseTxt;
     el.classList.toggle("warn", !!(q.has_gaps || q.warning));
     el.classList.remove("hidden");
   }
@@ -1230,7 +1232,7 @@
     renderButtonsEditor();
     if (res.steps.length) {
       showToast(
-        res.warning || `Macro grabado en borrador (${res.steps.length} pasos). Revisa tiempos antes de aplicar.`,
+        res.warning || tx("Macro grabado en borrador ({n} pasos). Revisa tiempos antes de aplicar.", { n: res.steps.length }),
         res.truncated || res.quality_warning ? "info" : "ok"
       );
     } else {
@@ -1250,12 +1252,12 @@
     state.calStepIdx = clamp(state.calStepIdx, 0, buttons.length - 1);
     const cur = buttons[state.calStepIdx];
     const boundCount = buttons.filter((b) => b.bound).length;
-    prog.textContent = `Paso ${state.calStepIdx + 1} / ${buttons.length} · Calibrados: ${boundCount}`;
+    prog.textContent = tx("Paso {a} / {b} · Calibrados: {c}", { a: state.calStepIdx + 1, b: buttons.length, c: boundCount });
 
     if (!state.calIdleCaptured) {
-      prompt.textContent = "1. Suelta todos los botones y pulsa «1. Capturar reposo».";
+      prompt.textContent = tx("1. Suelta todos los botones y pulsa «1. Capturar reposo».");
     } else {
-      prompt.textContent = `2. Mantén pulsado «${cur.label}» y pulsa «2. Capturar botón» (o «Omitir»).`;
+      prompt.textContent = tx("2. Mantén pulsado «{btn}» y pulsa «2. Capturar botón» (o «Omitir»).", { btn: tx(cur.label) });
     }
 
     grid.innerHTML = "";
@@ -1267,7 +1269,7 @@
       if (b.bound) chip.classList.add("bound");
       else if (b.skipped) chip.classList.add("skipped");
       chip.textContent = `${b.short}${b.bound ? " ✔" : b.skipped ? " ⏭" : ""}`;
-      chip.title = b.label;
+      chip.title = tx(b.label);
       chip.onclick = () => {
         state.calStepIdx = idx;
         $("#calErrorMsg").classList.add("hidden");
@@ -1282,6 +1284,10 @@
   }
 
   function loadSnapshotToUI(snap, reloadProfile = true) {
+    state.lastSnap = snap;
+    if (snap.settings) applySettingsToUI(snap.settings);
+    if (snap.update) renderUpdateUI(snap.update);
+    if (snap.app_version) $("#appVersionLbl").textContent = "v" + snap.app_version;
     if (snap.catalog) {
       const firstInit = !state.catalog;
       state.catalog = snap.catalog;
@@ -1349,7 +1355,7 @@
     if (s.b5 & 0x80) pressed.push("↓");
     if (s.b6 & 0x01) pressed.push("←");
     if (s.b6 & 0x02) pressed.push("→");
-    $("#liveBtnsSummary").textContent = pressed.length ? pressed.join(" + ") : "En reposo";
+    $("#liveBtnsSummary").textContent = pressed.length ? pressed.join(" + ") : tx("En reposo");
 
     if ($("#tab-sticks").classList.contains("active")) {
       drawStickRingCanvas("left_stick", s);
@@ -1589,7 +1595,7 @@
       try {
         const snap = await apiPost("/api/reconnect");
         loadSnapshotToUI(snap, !!snap.connected);
-        showToast(snap.connected ? "Mando leído correctamente" : "Modo actual: " + snap.mode, snap.connected ? "ok" : "info");
+        showToast(snap.connected ? tx("Mando leído correctamente") : tx("Modo actual: ") + snap.mode, snap.connected ? "ok" : "info");
       } catch (err) {
         showToast(err.message, "err");
       }
@@ -1598,7 +1604,7 @@
     $("#btnBannerCheck").onclick = doReconnect;
 
     $("#btnApplyRam").onclick = async () => {
-      setBusy(true, "Aplicando cambios en RAM...");
+      setBusy(true, tx("Aplicando cambios en RAM..."));
       try {
         const snap = await apiPost("/api/apply_ram", { profile: state.profile });
         state.busy = false;
@@ -1608,7 +1614,14 @@
           renderVerificationUI(snap.verification, false, true);
           showToast("Aplicado en RAM, pero se detectaron diferencias en la verificación", "err");
         } else {
-          showToast("Ajustes aplicados en RAM (activos mientras siga encendido)", "ok");
+          const la = snap.last_apply;
+          if (la && !la.full && la.changed_count === 0) {
+            showToast("Sin cambios que enviar: el mando ya tenía estos ajustes", "ok");
+          } else if (la && !la.full) {
+            showToast(tx("Ajustes aplicados en RAM: {n} cambio(s) enviados (activos mientras siga encendido)", { n: la.changed_count }), "ok");
+          } else {
+            showToast("Ajustes aplicados en RAM (activos mientras siga encendido)", "ok");
+          }
         }
       } catch (err) {
         state.busy = false;
@@ -1620,7 +1633,7 @@
     };
 
     async function performSaveFlash(force = false) {
-      setBusy(true, force ? "Forzando guardado en Flash..." : "Aplicando y guardando en Flash del mando...");
+      setBusy(true, force ? tx("Forzando guardado en Flash...") : tx("Aplicando y guardando en Flash del mando..."));
       try {
         const snap = await apiPost("/api/save_flash", { profile: state.profile, force });
         state.busy = false;
@@ -1675,7 +1688,7 @@
         renderCalibrationModal();
         showToast("Estado en reposo capturado. Ahora calibra cada botón.", "ok");
       } catch (err) {
-        $("#calErrorMsg").textContent = err.message;
+        $("#calErrorMsg").textContent = tx(err.message);
         $("#calErrorMsg").classList.remove("hidden");
       }
     };
@@ -1697,7 +1710,7 @@
         }
         renderCalibrationModal();
       } catch (err) {
-        $("#calErrorMsg").textContent = err.message;
+        $("#calErrorMsg").textContent = tx(err.message);
         $("#calErrorMsg").classList.remove("hidden");
       }
     }
@@ -1711,7 +1724,7 @@
         loadSnapshotToUI(snap, false);
         showToast("Calibración guardada para grabar macros", "ok");
       } catch (err) {
-        $("#calErrorMsg").textContent = err.message;
+        $("#calErrorMsg").textContent = tx(err.message);
         $("#calErrorMsg").classList.remove("hidden");
       }
     };
@@ -1748,7 +1761,7 @@
         state.recording = recState;
         syncMacroRecorderControls();
         showToast(
-          `Grabando macro para M${backBtn} (máx. 30s)... Pulsa tus botones y luego «Detener grabación».`,
+          tx("Grabando macro para M{n} (máx. 30s)... Pulsa tus botones y luego «Detener grabación».", { n: backBtn }),
           "info"
         );
       } catch (err) {
@@ -1763,7 +1776,7 @@
       a.download = "easysmx_d10_perfil.json";
       a.click();
       URL.revokeObjectURL(a.href);
-      showToast("Perfil exportado a easysmx_d10_perfil.json", "ok");
+      showToast(tx("Perfil exportado a {f}", { f: "easysmx_d10_perfil.json" }), "ok");
     };
     $("#btnImportJson").onclick = () => $("#importFileInput").click();
     $("#importFileInput").onchange = async (ev) => {
@@ -1778,7 +1791,7 @@
         loadSnapshotToUI({ ...state, profile: res.profile }, true);
         showToast("Perfil importado. Pulsa Aplicar o Guardar en Flash.", "ok");
       } catch (err) {
-        showToast("JSON inválido: " + err.message, "err");
+        showToast(tx("JSON inválido: ") + err.message, "err");
       } finally {
         ev.target.value = "";
       }
@@ -1787,13 +1800,13 @@
     // Backups & Modals
     async function refreshBackupsModal() {
       const host = $("#backupsList");
-      host.innerHTML = `<div class="empty-hint">Cargando respaldos...</div>`;
+      host.innerHTML = `<div class="empty-hint">${tx("Cargando respaldos...")}</div>`;
       try {
         const res = await apiGet("/api/backups");
         const items = res.backups || [];
         host.innerHTML = "";
         if (!items.length) {
-          host.innerHTML = `<div class="empty-hint">Aún no hay respaldos guardados. Se crean automáticamente al leer el mando o antes de guardar en Flash.</div>`;
+          host.innerHTML = `<div class="empty-hint">${tx("Aún no hay respaldos guardados. Se crean automáticamente al leer el mando o antes de guardar en Flash.")}</div>`;
           return;
         }
         items.forEach((item) => {
@@ -1813,7 +1826,7 @@
 
           const btn = document.createElement("button");
           btn.className = "btn btn-primary btn-sm";
-          btn.textContent = "Restaurar borrador";
+          btn.textContent = tx("Restaurar borrador");
           btn.onclick = async () => {
             try {
               const snap = await apiPost("/api/restore_backup", { name: item.name });
@@ -1833,7 +1846,7 @@
         host.innerHTML = "";
         const errEl = document.createElement("div");
         errEl.className = "empty-hint";
-        errEl.textContent = err.message || "Error al listar respaldos";
+        errEl.textContent = err.message || tx("Error al listar respaldos");
         host.appendChild(errEl);
       }
     }
@@ -1867,7 +1880,7 @@
         await copyTextToClipboard(JSON.stringify(diag, null, 2));
         showToast("Diagnóstico copiado al portapapeles", "ok");
       } catch (err) {
-        showToast("No se pudo copiar el diagnóstico: " + err.message, "err");
+        showToast(tx("No se pudo copiar el diagnóstico: ") + err.message, "err");
       }
     };
 
@@ -1880,7 +1893,7 @@
       const waitTd = document.createElement("td");
       waitTd.colSpan = 9;
       waitTd.className = "muted";
-      waitTd.textContent = "Escaneando interfaces HID...";
+      waitTd.textContent = tx("Escaneando interfaces HID...");
       waitTr.appendChild(waitTd);
       tbody.appendChild(waitTr);
 
@@ -1898,7 +1911,7 @@
           const emptyTd = document.createElement("td");
           emptyTd.colSpan = 9;
           emptyTd.className = "muted";
-          emptyTd.textContent = "No se encontraron interfaces HID con el filtro actual.";
+          emptyTd.textContent = tx("No se encontraron interfaces HID con el filtro actual.");
           emptyTr.appendChild(emptyTd);
           tbody.appendChild(emptyTr);
           return;
@@ -1919,7 +1932,7 @@
           if (item.suspect) {
             const pill = document.createElement("span");
             pill.className = "hid-suspect-pill";
-            pill.textContent = "Sí";
+            pill.textContent = tx("Sí");
             tdSus.appendChild(pill);
           } else {
             tdSus.textContent = "-";
@@ -1946,7 +1959,7 @@
         const errTd = document.createElement("td");
         errTd.colSpan = 9;
         errTd.className = "muted";
-        errTd.textContent = err.message || "Error escaneando HID";
+        errTd.textContent = err.message || tx("Error escaneando HID");
         errTr.appendChild(errTd);
         tbody.appendChild(errTr);
       }
@@ -1969,7 +1982,7 @@
         await copyTextToClipboard(JSON.stringify(lastHidScanData, null, 2));
         showToast("Tabla HID copiada en JSON", "ok");
       } catch (err) {
-        showToast("No se pudo copiar JSON: " + err.message, "err");
+        showToast(tx("No se pudo copiar JSON: ") + err.message, "err");
       }
     };
 
@@ -1980,7 +1993,7 @@
     $("#btnCancelFactory").onclick = () => $("#factoryModal").classList.add("hidden");
     $("#btnConfirmFactory").onclick = async () => {
       $("#factoryModal").classList.add("hidden");
-      setBusy(true, "Restableciendo valores de fábrica...");
+      setBusy(true, tx("Restableciendo valores de fábrica..."));
       try {
         const snap = await apiPost("/api/factory_reset");
         state.busy = false;
@@ -2014,6 +2027,186 @@
     });
   }
 
+  // ---- Language ----
+  function applyLanguage(setting, rerender = true) {
+    const I = window.D10I18n;
+    I.setLanguage(I.detectLanguage(setting));
+    I.translateStaticDom(document.body);
+    $$("[data-i18n-key]").forEach((el) => (el.textContent = tx(el.dataset.i18nKey)));
+    if (!rerender || !state.profile) return;
+    buildRgbSwatches();
+    renderButtonsEditor();
+    renderAllSummaries();
+    syncStickControls("left_stick");
+    syncStickControls("right_stick");
+    syncExtrasControls();
+    syncMacroRecorderControls();
+    if (state.lastSnap) {
+      updateConnectionUI(state.lastSnap);
+      if (state.lastSnap.update) renderUpdateUI(state.lastSnap.update);
+    }
+    updateSyncStatusUI();
+    renderVerificationUI(state.verification, state.pendingForceFlash, false);
+  }
+
+  // ---- App settings & update notice ----
+  function applySettingsToUI(settings) {
+    $("#langSelect").value = settings.language || "";
+    $("#chkUpdateCheck").checked = !!settings.update_check;
+  }
+
+  function dismissedUpdate() {
+    try {
+      return localStorage.getItem("d10.dismissedUpdate") || "";
+    } catch (_e) {
+      return "";
+    }
+  }
+
+  function renderUpdateUI(upd) {
+    const lbl = $("#updateStatusLbl");
+    if (upd.error) lbl.textContent = tx("No se pudo comprobar: {e}", { e: upd.error });
+    else if (upd.newer) lbl.textContent = tx("Hay una versión nueva: {v}", { v: upd.latest });
+    else if (upd.latest) lbl.textContent = tx("Estás usando la última versión ({v}).", { v: upd.current });
+    else lbl.textContent = tx("Versión {v}", { v: upd.current });
+    const showBanner = !!(upd.enabled && upd.newer && upd.latest && dismissedUpdate() !== upd.latest);
+    $("#updateBannerTitle").textContent = tx("Nueva versión disponible: {v}", { v: upd.latest || "" });
+    $("#updateBanner").classList.toggle("hidden", !showBanner);
+  }
+
+  function wireSettingsAndProfiles() {
+    $("#langSelect").addEventListener("change", async (e) => {
+      const value = e.target.value || null;
+      applyLanguage(value, true);
+      try {
+        await apiPost("/api/settings", { language: value });
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    });
+    $("#chkUpdateCheck").addEventListener("change", async (e) => {
+      try {
+        const res = await apiPost("/api/settings", { update_check: e.target.checked });
+        renderUpdateUI(res.update);
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    });
+    $("#btnCheckUpdates").onclick = async () => {
+      $("#updateStatusLbl").textContent = tx("Comprobando...");
+      try {
+        const res = await apiPost("/api/update_check", {});
+        renderUpdateUI(res.update);
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    };
+    $("#btnUpdateOpen").onclick = () => apiPost("/api/open_release", {}).catch((err) => showToast(err.message, "err"));
+    $("#btnUpdateDismiss").onclick = () => {
+      const latest = state.lastSnap?.update?.latest || "";
+      try {
+        localStorage.setItem("d10.dismissedUpdate", latest);
+      } catch (_e) {
+        // Storage unavailable: hide for this session only
+      }
+      $("#updateBanner").classList.add("hidden");
+    };
+
+    // Named profile library
+    async function refreshProfilesModal(items) {
+      const host = $("#profilesList");
+      if (!items) {
+        host.innerHTML = "";
+        const wait = document.createElement("div");
+        wait.className = "empty-hint";
+        wait.textContent = tx("Cargando perfiles...");
+        host.appendChild(wait);
+        try {
+          items = (await apiGet("/api/profiles")).profiles || [];
+        } catch (err) {
+          wait.textContent = err.message;
+          return;
+        }
+      }
+      host.innerHTML = "";
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty-hint";
+        empty.textContent = tx("Aún no hay perfiles guardados.");
+        host.appendChild(empty);
+        return;
+      }
+      items.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = "backup-row";
+        const meta = document.createElement("div");
+        meta.className = "backup-meta";
+        const nameEl = document.createElement("div");
+        nameEl.className = "backup-name";
+        nameEl.textContent = item.name;
+        const subEl = document.createElement("div");
+        subEl.className = "backup-sub";
+        subEl.textContent = tx("Guardado: {d}", { d: item.saved_at || "-" });
+        meta.append(nameEl, subEl);
+
+        const actions = document.createElement("div");
+        actions.className = "backup-actions";
+        const btnLoad = document.createElement("button");
+        btnLoad.className = "btn btn-primary btn-sm";
+        btnLoad.textContent = tx("Cargar");
+        btnLoad.onclick = async () => {
+          try {
+            const snap = await apiPost("/api/profiles/load", { id: item.id });
+            $("#profilesModal").classList.add("hidden");
+            loadSnapshotToUI(snap, true);
+            showToast(tx("Perfil «{name}» cargado como borrador. Pulsa Aplicar en RAM o Guardar en Flash.", { name: item.name }), "ok");
+          } catch (err) {
+            showToast(err.message, "err");
+          }
+        };
+        const btnDel = document.createElement("button");
+        btnDel.className = "btn btn-danger-outline btn-sm";
+        btnDel.textContent = tx("Borrar");
+        btnDel.onclick = async () => {
+          if (!window.confirm(tx("¿Borrar el perfil «{name}»?", { name: item.name }))) return;
+          try {
+            const res = await apiPost("/api/profiles/delete", { id: item.id });
+            refreshProfilesModal(res.profiles || []);
+            showToast("Perfil borrado", "info");
+          } catch (err) {
+            showToast(err.message, "err");
+          }
+        };
+        actions.append(btnLoad, btnDel);
+        row.append(meta, actions);
+        host.appendChild(row);
+      });
+    }
+
+    $("#btnProfiles").onclick = () => {
+      $("#profilesModal").classList.remove("hidden");
+      refreshProfilesModal();
+      $("#profileNameInput").focus();
+    };
+    const saveProfile = async () => {
+      const name = $("#profileNameInput").value;
+      try {
+        const res = await apiPost("/api/profiles/save", { name, profile: state.profile });
+        $("#profileNameInput").value = "";
+        refreshProfilesModal(res.profiles || []);
+        showToast(tx("Perfil «{name}» guardado", { name: res.saved.name }), "ok");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    };
+    $("#btnSaveProfile").onclick = saveProfile;
+    $("#profileNameInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") saveProfile();
+    });
+    $("#btnCloseProfilesModal").onclick = () => $("#profilesModal").classList.add("hidden");
+    $("#btnCloseProfilesFoot").onclick = () => $("#profilesModal").classList.add("hidden");
+  }
+
   // ---- Init ----
   async function boot() {
     const onSelectCtrl = (cid) => {
@@ -2032,9 +2225,11 @@
     svgRgb = new globalThis.D10SvgWidget($("#rgbSvgHost"), { onSelect: () => switchTab("rgb") });
 
     wireEvents();
+    wireSettingsAndProfiles();
     drawColorWheelOnce();
 
     const snap = await apiGet("/api/state");
+    applyLanguage(snap.settings ? snap.settings.language : null, false);
     loadSnapshotToUI(snap, true);
     const params = new URLSearchParams(window.location.search);
     if (params.get("side")) syncPreviewSides(params.get("side"));

@@ -33,7 +33,7 @@
   <img src="docs/screenshots/sticks.png" alt="Stick and trigger deadzones and response curves" width="49%">
   <img src="docs/screenshots/rgb.png" alt="RGB lighting studio" width="49%">
 </p>
-<p align="center"><sub>Captured in <code>--demo</code> mode. The interface is currently in Spanish.</sub></p>
+<p align="center"><sub>Captured in <code>--demo</code> mode. The interface is available in Spanish and English (follows the Windows language; switch it in the app settings).</sub></p>
 
 ---
 
@@ -45,7 +45,8 @@
 | **Firmware-Calibrated RGB Studio** | Live preview calibrated to the D10 hardware's 10 ms SPI engine (`0x135c8` / `0x13a34`):<br>• **Solid (`Fijo`):** Uniform custom color across all 14 LEDs.<br>• **Breathing (`Respiración`):** Smooth linear pulse (`6.0s` at `0%` → `2.0s` at `100%`).<br>• **Rainbow (`Arcoíris`):** Whole-controller uniform solid cycle across 6 RGB vertices (`18.0s` at `0%` → `6.0s` at `100%`).<br>• **Waterfall (`Cascada`):** Mirrored 7-step symmetric rainbow wave (`13.2s` at `0%` → `1.2s` at `100%`). |
 | **TMR Sticks & Hall Triggers** | Inner deadzones, outer limits, interactive 2-point response curves (`P1` / `P2`), independent X/Y inversion, live stick ring telemetry overlay, and quick **Linear / FPS** presets. |
 | **Vibration, Turbo & 6-Axis IMU** | Independent Left/Right rumble sliders with instant RAM test, per-button Turbo mode (`Hold` / `Auto`) & rate (`1–50 Hz`), plus real-time `AX..GZ` bars and calibrated tilt horizon bubble. |
-| **Profiles & Hot-Plug Mode Switching** | **Apply to RAM** (live testing), **Save to Flash** (persists in wired, wireless, and **X-Input** modes), JSON Export/Import, Factory Reset, and automatic **X-Input ↔ D-Input** reconnect preserving unsaved edits. |
+| **Profiles & Hot-Plug Mode Switching** | **Apply to RAM** (only the settings that changed are sent), **Save to Flash** (persists in wired, wireless, and **X-Input** modes), a **named profile library**, automatic backups, JSON Export/Import, Factory Reset, and automatic **X-Input ↔ D-Input** reconnect preserving unsaved edits. |
+| **App** | Spanish / English interface, optional once-a-day update notice (checks GitHub's public releases page only), single-instance window that remembers its size. |
 
 ---
 
@@ -53,9 +54,8 @@
 
 - **OS:** Windows 10 or Windows 11 (uses native Win32 `setupapi` / `hid` / `kernel32` overlapped I/O via `ctypes`)
 - **Python:** 3.10 or newer
-- **UI Runtime:**
-  - **Primary UI:** Built-in **Microsoft Edge** (`--app` shell with interactive SVG controller preview — zero extra browser packages required).
-  - **Fallback UI / Tests:** **Pillow** (`pillow>=10.0.0`) for `--tk` mode and unit tests.
+- **UI Runtime:** built-in **Microsoft Edge** (`--app` window with the interactive SVG controller preview). If Edge is
+  missing, the app opens in your default browser instead. No third-party Python packages are needed to run it.
 - **Connection:** EasySMX D10 connected over **USB cable** in **D-Input** mode.
 
 ---
@@ -82,8 +82,9 @@ Every release lists its changes in the [CHANGELOG](CHANGELOG.md).
 ```powershell
 git clone https://github.com/davidvergara09/easysmx-d10-studio.git
 cd easysmx-d10-studio
-python -m pip install -r requirements.txt
 ```
+
+No `pip install` is needed to run from source (standard library only).
 
 ### 2. Switch your controller to D-Input mode
 The configuration HID interface (`MI_02`, `VID_11C0 & PID_5505`) is only exposed in **D-Input** mode:
@@ -98,10 +99,6 @@ The configuration HID interface (`MI_02`, `VID_11C0 & PID_5505`) is only exposed
 - **From terminal (Web UI via Edge App shell):**
   ```powershell
   python -m d10_configurator.main
-  ```
-- **Classic Tkinter fallback UI:**
-  ```powershell
-  python -m d10_configurator.main --tk
   ```
 
 ---
@@ -133,7 +130,7 @@ python -m d10_configurator.main --demo --demo-fail-after 15
 ## Building a Standalone `.exe` (Optional)
 
 ```powershell
-python -m pip install -r requirements.txt pyinstaller
+python -m pip install -r requirements-dev.txt
 python scripts/build_exe.py
 ```
 
@@ -156,7 +153,8 @@ changelog section as release notes.
 ```text
 easysmx-d10-studio/
 ├── EasySMX D10 Configurator.bat     # Windows launcher (pythonw / python)
-├── requirements.txt                 # Python dependency (Pillow)
+├── requirements.txt                 # Runtime dependencies (none: standard library only)
+├── requirements-dev.txt             # Build tools (PyInstaller) and Pillow for the icon script
 ├── CHANGELOG.md                     # Release notes (published automatically per tag)
 ├── assets/icon.ico                  # App icon (regenerate with scripts/make_icon.py)
 ├── scripts/
@@ -165,8 +163,8 @@ easysmx-d10-studio/
 │   └── make_icon.py                 # Renders assets/icon.ico and the window favicon
 ├── d10_configurator/
 │   ├── __init__.py                  # Single source of truth for the app version
-│   ├── main.py                      # Entry point (--tk / --demo flags)
-│   ├── desktop.py                   # Edge App shell launcher + Tkinter fallback
+│   ├── main.py                      # Entry point (--demo flags)
+│   ├── desktop.py                   # Edge App window launcher, single instance, browser fallback
 │   ├── server.py                    # Local HTTP/1.1 API server & state manager
 │   ├── session.py                   # Thread-safe MI_02 lifecycle, 500Hz telemetry & hot-plug
 │   ├── hid_win32.py                 # Pure ctypes Win32 SetupAPI/HID transport + OTA block
@@ -174,10 +172,10 @@ easysmx-d10-studio/
 │   ├── verify.py                    # Post-write RAM readback verification before Flash commits
 │   ├── recorder.py                  # Button calibration & live macro recorder from telemetry
 │   ├── demo.py                      # Simulated D10 transport for --demo mode and tests
-│   ├── artwork.py                   # Pillow/Tkinter controller renderer & calibrated LED math
-│   ├── widgets.py                   # Tkinter fallback custom widgets & IMU visualizer
-│   ├── ui.py                        # Classic Tkinter UI fallback
-│   └── web_ui/                      # Modern interactive SVG Web UI (HTML/CSS/JS)
+│   ├── library.py                   # Named profile library (JSON files in %APPDATA%)
+│   ├── settings.py                  # Persistent app settings (language, update check)
+│   ├── updates.py                   # Once-a-day check of the latest GitHub release
+│   └── web_ui/                      # Interactive SVG Web UI (HTML/CSS/JS, i18n.js = ES/EN strings)
 └── tests/
     ├── test_protocol.py             # Wire layout, OTA block, encoders/decoders & RGB math
     ├── test_server.py               # HTTP API state/draft/flash roundtrip tests
@@ -186,7 +184,10 @@ easysmx-d10-studio/
     ├── test_recorder.py             # Calibration & macro recorder
     ├── test_demo.py                 # End-to-end demo-mode flows
     ├── test_desktop.py              # Window lifecycle, Edge profile, single instance, SSE
-    ├── test_web_ui.py               # Diagram controls <-> button catalog consistency
+    ├── test_web_ui.py               # Diagram/catalog consistency, RGB timings, translation coverage
+    ├── test_diff_apply.py           # Only changed settings are written to the controller
+    ├── test_library.py              # Profile library storage and endpoints
+    ├── test_updates.py              # Update check scheduling and settings
     └── test_release.py              # Changelog / version / build metadata sync
 ```
 

@@ -20,6 +20,7 @@ from .hid_win32 import (
     scan_connection_state,
 )
 from .protocol import (
+    BackButtonMacro,
     ControllerProfile,
     D10Client,
     DeviceInfo,
@@ -28,6 +29,7 @@ from .protocol import (
     decode_telemetry,
     is_telemetry_report,
 )
+from .verify import WritePlan, plan_profile_writes
 
 # Event tuple emitted to UI observer: (event_kind, presence, profile_or_none, error_or_none)
 SessionEvent = Tuple[str, DevicePresence, Optional[ControllerProfile], Optional[str]]
@@ -508,19 +510,40 @@ class ControllerSession:
                 return ("presence_changed", pres, None, None)
             return None
 
-    def apply_profile(self, prof: ControllerProfile, save_flash: bool = False) -> None:
-        """Apply profile to RAM (and optionally Flash) with pre-flash backup and best-effort RAM rollback."""
+    def apply_profile(
+        self,
+        prof: ControllerProfile,
+        save_flash: bool = False,
+        full_write: bool = False,
+    ) -> Dict[str, Any]:
+        """Apply profile to RAM (and optionally Flash) with pre-flash backup and best-effort RAM rollback.
 
-        def _op(client: D10Client) -> None:
+        Unless `full_write` is set, the device RAM is read first and only the sections that
+        differ are written (a few commands instead of ~45). Reading the live state, rather
+        than trusting a cache, also catches changes made with on-controller button combos.
+        Returns the write plan summary.
+        """
+
+        def _op(client: D10Client) -> Dict[str, Any]:
+            current: Optional[ControllerProfile] = None
+            if not full_write:
+                try:
+                    current = client.read_profile()
+                except (DeviceDisconnectedError, OSError):
+                    raise
+                except Exception as exc:
+                    _logger.warning("No se pudo leer la RAM antes de aplicar; se escribe todo: %s", exc)
+                    current = None
+
             if save_flash and (
                 not self._session_backup_created or not self.backup_manager.has_backups()
             ):
-                device_prof = client.read_profile()
+                device_prof = current or client.read_profile()
                 self.last_device_profile = _clone_profile(device_prof)
                 self.backup_manager.save_backup(device_prof)
                 self._session_backup_created = True
             elif self.last_device_profile is None:
-                device_prof = client.read_profile()
+                device_prof = current or client.read_profile()
                 self.last_device_profile = _clone_profile(device_prof)
 
             baseline = (
@@ -528,13 +551,8 @@ class ControllerSession:
                 if self.last_device_profile is not None
                 else None
             )
-            steps: List[Tuple[str, Callable[[], None]]] = [
-                ("reasignaciones y macros", lambda: client.apply_all_remaps_and_macros(prof)),
-                ("iluminación RGB", lambda: client.apply_rgb(prof.rgb)),
-                ("sticks y gatillos", lambda: client.apply_sticks_and_triggers(prof)),
-                ("vibración", lambda: client.apply_rumble(prof.rumble)),
-                ("turbo", lambda: client.apply_turbos(prof.turbos)),
-            ]
+            plan = plan_profile_writes(prof, current)
+            steps = self._steps_for_plan(client, prof, plan)
             if save_flash:
                 steps.append(("guardar en Flash", client.save_to_flash))
 
@@ -556,8 +574,56 @@ class ControllerSession:
 
             if save_flash:
                 self.last_device_profile = _clone_profile(prof)
+            summary = plan.summary()
+            _logger.info(
+                "Perfil aplicado en RAM: full=%s secciones=%s",
+                summary["full"],
+                ",".join(summary["sections"]) or "ninguna",
+            )
+            return summary
 
-        self.run_cmd(_op)
+        return self.run_cmd(_op)
+
+    @staticmethod
+    def _steps_for_plan(
+        client: D10Client, prof: ControllerProfile, plan: WritePlan
+    ) -> List[Tuple[str, Callable[[], None]]]:
+        if plan.full:
+            return [
+                ("reasignaciones y macros", lambda: client.apply_all_remaps_and_macros(prof)),
+                ("iluminación RGB", lambda: client.apply_rgb(prof.rgb)),
+                ("sticks y gatillos", lambda: client.apply_sticks_and_triggers(prof)),
+                ("vibración", lambda: client.apply_rumble(prof.rumble)),
+                ("turbo", lambda: client.apply_turbos(prof.turbos)),
+            ]
+
+        steps: List[Tuple[str, Callable[[], None]]] = []
+        if plan.remap_srcs or plan.back_buttons:
+
+            def _remaps_and_macros() -> None:
+                for src in plan.remap_srcs:
+                    client.apply_remap(src, prof.remaps.get(src, src))
+                for code in plan.back_buttons:
+                    macro = prof.macros.get(code, BackButtonMacro(code))
+                    client.apply_back_button(macro, prof.remaps.get(code, code))
+
+            steps.append(("reasignaciones y macros", _remaps_and_macros))
+        if plan.rgb:
+            steps.append(("iluminación RGB", lambda: client.apply_rgb(prof.rgb)))
+        if plan.sticks_triggers:
+            steps.append(("sticks y gatillos", lambda: client.apply_sticks_and_triggers(prof)))
+        if plan.rumble:
+            steps.append(("vibración", lambda: client.apply_rumble(prof.rumble)))
+        if plan.turbo_codes:
+            steps.append(
+                (
+                    "turbo",
+                    lambda: client.apply_turbos(
+                        {c: prof.turbos[c] for c in plan.turbo_codes if c in prof.turbos}
+                    ),
+                )
+            )
+        return steps
 
     def commit_flash_only(self, prof: ControllerProfile) -> None:
         """Create session pre-flash backup if needed and commit verified RAM to Flash."""

@@ -8,7 +8,6 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from d10_configurator.artwork import HAS_GUI_ARTWORK  # noqa: E402
 from d10_configurator.protocol import (  # noqa: E402
     ALLOWED_COMMANDS,
     CMD_FACTORY_RESET,
@@ -279,35 +278,6 @@ class ProtocolTests(unittest.TestCase):
         self.assertNotIn(CMD_SET_STICK_CURVES, cmds)  # cmd 62 must NOT clobber stick config
         self.assertEqual(cmds[-1], CMD_SAVE_FLASH)
 
-    def test_firmware_rgb_modes_and_cycle_speeds(self) -> None:
-        import math
-        from d10_configurator.artwork import compute_14_led_colors, rgb_cycle_seconds
-
-        # Exact firmware cycle periods (`0x06940` + `0x13a34` on 10ms tick)
-        self.assertAlmostEqual(rgb_cycle_seconds(1, 0), 6.00)
-        self.assertAlmostEqual(rgb_cycle_seconds(1, 100), 2.00)
-        self.assertAlmostEqual(rgb_cycle_seconds(2, 0), 18.00)
-        self.assertAlmostEqual(rgb_cycle_seconds(2, 23), 15.24)
-        self.assertAlmostEqual(rgb_cycle_seconds(2, 100), 6.00)
-        self.assertAlmostEqual(rgb_cycle_seconds(3, 0), 13.20)
-        self.assertAlmostEqual(rgb_cycle_seconds(3, 100), 1.20)
-
-        # Mode 2 (Arcoíris): ALL 14 LEDs are identical solid color across R->Y->G->C->B->M
-        rainbow_leds = compute_14_led_colors(RgbConfig(enabled=True, mode=2, brightness=100, speed=50), 0.0)
-        self.assertEqual(len(set(rainbow_leds)), 1)
-        self.assertEqual(rainbow_leds[0], (255, 0, 0))
-        rainbow_yellow = compute_14_led_colors(RgbConfig(enabled=True, mode=2, brightness=100, speed=50), math.pi / 3.0)
-        self.assertEqual(len(set(rainbow_yellow)), 1)
-        self.assertEqual(rainbow_yellow[0], (255, 255, 0))
-
-        # Mode 3 (Cascada): mirrored symmetric 7-LED rainbow wave across both grips (L[0..6] == R[7..13])
-        wf_leds = compute_14_led_colors(RgbConfig(enabled=True, mode=3, brightness=100, speed=50), 0.0)
-        self.assertEqual(
-            wf_leds[:7],
-            [(255, 0, 0), (255, 128, 0), (255, 255, 0), (128, 255, 0), (0, 255, 0), (0, 255, 128), (0, 255, 255)],
-        )
-        self.assertEqual(wf_leds[:7], wf_leds[7:])
-
     def test_command_whitelist_frame_integrity_and_factory_reset_guard(self) -> None:
         from test_session import FakeHotplugTransport
 
@@ -359,15 +329,11 @@ class ProtocolTests(unittest.TestCase):
             self.assertIn(pkt[2], ALLOWED_COMMANDS)
 
     def test_rear_view_mirror_and_m1_m2_orientation(self) -> None:
-        from d10_configurator.artwork import REAR_CONTROLS
         from d10_configurator.protocol import BUTTON_BY_KEY, CMD_SET_TURBO, encode_turbo
 
         # Codes remain 0x01=M1, 0x02=M2, while rear visual layout places M2/RT on left and M1/LT on right
         self.assertEqual(BUTTON_BY_KEY["M1"].code, 0x01)
         self.assertEqual(BUTTON_BY_KEY["M2"].code, 0x02)
-        self.assertLess(REAR_CONTROLS["M2"][0], REAR_CONTROLS["M1"][0])
-        self.assertLess(REAR_CONTROLS["RT"][0], REAR_CONTROLS["LT"][0])
-        self.assertLess(REAR_CONTROLS["RB"][0], REAR_CONTROLS["LB"][0])
 
         svg_src = (pathlib.Path(__file__).resolve().parents[1] / "d10_configurator" / "web_ui" / "controller_svg.js").read_text(encoding="utf-8")
         rear_start = svg_src.index('data-view="rear"')
@@ -412,23 +378,6 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(legacy.stick_swap_mode, 0)
         self.assertEqual(legacy.gyro_raw, ())
         self.assertEqual(legacy.remaps[0x01], 0xA0)
-
-    @unittest.skipUnless(HAS_GUI_ARTWORK, "Requiere Pillow y Tkinter")
-    def test_gui_artwork_only_when_pillow_and_tk_installed(self) -> None:
-        import tkinter as tk
-        from d10_configurator.artwork import _D10ArtAssets
-
-        try:
-            root = tk.Tk()
-            root.withdraw()
-        except tk.TclError:
-            self.skipTest("Sin pantalla Tk disponible")
-        try:
-            assets = _D10ArtAssets()
-            self.assertGreater(assets.front_base.width, 0)
-            self.assertGreater(assets.rear_base.width, 0)
-        finally:
-            root.destroy()
 
 
 if __name__ == "__main__":

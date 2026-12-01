@@ -98,6 +98,18 @@
         <button class="btn btn-subtle" id="btnBannerCheck">Comprobar ahora</button>
       </div>
 
+      <!-- New version available banner -->
+      <div class="mode-banner update-banner hidden" id="updateBanner">
+        <div class="banner-body">
+          <strong id="updateBannerTitle">Nueva versión disponible</strong>
+          <span>Descarga la última versión desde GitHub para tener las mejoras y correcciones más recientes.</span>
+        </div>
+        <div class="preset-group">
+          <button class="btn btn-primary btn-sm" id="btnUpdateOpen">Ver novedades</button>
+          <button class="btn btn-subtle btn-sm" id="btnUpdateDismiss">Ahora no</button>
+        </div>
+      </div>
+
       <!-- Scrollable Studio Stage -->
       <main class="stage-scroll">
         <div class="stage-container">
@@ -507,6 +519,32 @@
                 </ul>
                 <pre class="usb-diag-box" id="usbDiagBox">USB: escaneando...</pre>
               </div>
+
+              <!-- App settings: language & updates -->
+              <div class="card">
+                <div class="card-head">
+                  <h2>Ajustes de la aplicación</h2>
+                  <span class="badge-chip" id="appVersionLbl">v-</span>
+                </div>
+                <div class="settings-grid">
+                  <label class="field-lbl" for="langSelect">Idioma</label>
+                  <select class="select-input" id="langSelect">
+                    <option value="">Automático (según Windows)</option>
+                    <option value="es">Español</option>
+                    <option value="en">English</option>
+                  </select>
+                </div>
+                <div class="toggle-row">
+                  <label class="toggle-chip">
+                    <input type="checkbox" id="chkUpdateCheck" />
+                    <span class="switch-mini"></span>
+                    <span>Buscar actualizaciones al abrir (una vez al día)</span>
+                  </label>
+                  <button class="btn btn-subtle btn-sm" id="btnCheckUpdates">Buscar ahora</button>
+                </div>
+                <div class="muted update-status" id="updateStatusLbl"></div>
+                <p class="muted mb-sm" style="font-size:11px;">La comprobación de actualizaciones solo consulta la página pública de releases de GitHub; no se envía ningún dato tuyo.</p>
+              </div>
             </div>
           </section>
 
@@ -533,6 +571,7 @@
           <button class="verify-badge hidden" id="verifyBadge" type="button" title="Ver detalles de verificación"></button>
         </div>
         <div class="action-buttons">
+          <button class="btn btn-subtle" id="btnProfiles">Perfiles</button>
           <button class="btn btn-subtle" id="btnBackups">Respaldos</button>
           <button class="btn btn-subtle" id="btnExportJson">Exportar JSON</button>
           <button class="btn btn-subtle" id="btnImportJson">Importar JSON</button>
@@ -608,6 +647,29 @@
       <div class="modal-foot">
         <button class="btn btn-subtle" id="btnRefreshBackups">Actualizar</button>
         <button class="btn btn-primary" id="btnCloseBackupsFoot">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Named Profile Library -->
+  <div class="modal-backdrop hidden" id="profilesModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Biblioteca de perfiles</h3>
+        <button class="modal-close" id="btnCloseProfilesModal">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="backup-notice">Guarda el borrador actual con un nombre para volver a cargarlo cuando quieras. Cargar un perfil lo deja como borrador: pulsa Aplicar en RAM o Guardar en Flash para enviarlo al mando.</div>
+        <div class="profile-save-row">
+          <input type="text" class="num-input profile-name-input" id="profileNameInput" maxlength="60" placeholder="Nombre del perfil (ej. FPS competitivo)" />
+          <button class="btn btn-primary btn-sm" id="btnSaveProfile">Guardar perfil actual</button>
+        </div>
+        <div class="backups-list" id="profilesList">
+          <div class="empty-hint">Cargando perfiles...</div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-primary" id="btnCloseProfilesFoot">Cerrar</button>
       </div>
     </div>
   </div>
@@ -691,6 +753,7 @@
   <!-- Toast Stack -->
   <div class="toast-container" id="toastContainer"></div>
 
+  <script src="/assets/i18n.js"></script>
   <script src="/assets/controller_svg.js"></script>
   <script src="/assets/app.js"></script>
 </body>

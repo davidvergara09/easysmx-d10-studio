@@ -7,7 +7,7 @@ reporting false positives on normal hardware behavior.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
 from .protocol import (
@@ -356,3 +356,102 @@ def build_verification_report(
         "skipped": skipped,
         "error": None,
     }
+
+
+@dataclass
+class WritePlan:
+    """Which parts of a profile must be written to bring the device RAM to `desired`."""
+
+    full: bool = False
+    remap_srcs: List[int] = field(default_factory=list)
+    back_buttons: List[int] = field(default_factory=list)
+    rgb: bool = False
+    sticks_triggers: bool = False
+    rumble: bool = False
+    turbo_codes: List[int] = field(default_factory=list)
+
+    @property
+    def empty(self) -> bool:
+        return not (
+            self.full
+            or self.remap_srcs
+            or self.back_buttons
+            or self.rgb
+            or self.sticks_triggers
+            or self.rumble
+            or self.turbo_codes
+        )
+
+    def summary(self) -> Dict[str, Any]:
+        sections: List[str] = []
+        if self.full:
+            sections = ["remaps", "macros", "rgb", "sticks_triggers", "rumble", "turbos"]
+        else:
+            if self.remap_srcs:
+                sections.append("remaps")
+            if self.back_buttons:
+                sections.append("macros")
+            if self.rgb:
+                sections.append("rgb")
+            if self.sticks_triggers:
+                sections.append("sticks_triggers")
+            if self.rumble:
+                sections.append("rumble")
+            if self.turbo_codes:
+                sections.append("turbos")
+        return {
+            "full": self.full,
+            "sections": sections,
+            "changed_count": (
+                len(self.remap_srcs)
+                + len(self.back_buttons)
+                + int(self.rgb)
+                + int(self.sticks_triggers)
+                + int(self.rumble)
+                + len(self.turbo_codes)
+            ),
+        }
+
+
+def plan_profile_writes(
+    desired: ControllerProfile, current: ControllerProfile | None
+) -> WritePlan:
+    """Diff `desired` against the profile read back from the device.
+
+    Uses the same normalization as RAM verification, so a section is skipped only when
+    writing it would encode exactly what the device already reports. Without a readable
+    current profile everything is written.
+    """
+    if current is None:
+        return WritePlan(full=True)
+    exp = normalize_for_compare(desired)
+    act = normalize_for_compare(current)
+    plan = WritePlan()
+
+    for src in sorted(exp.remaps):
+        if src in (0x01, 0x02):
+            continue
+        if exp.remaps[src] != act.remaps.get(src, src):
+            plan.remap_srcs.append(src)
+
+    for code in (0x01, 0x02):
+        macro_changed = exp.macros[code] != act.macros[code]
+        remap_changed = (
+            not exp.macros[code].active
+            and exp.remaps.get(code, code) != act.remaps.get(code, code)
+        )
+        if macro_changed or remap_changed:
+            plan.back_buttons.append(code)
+
+    plan.rgb = exp.rgb != act.rgb
+    plan.sticks_triggers = (
+        exp.left_stick != act.left_stick
+        or exp.right_stick != act.right_stick
+        or exp.left_trigger != act.left_trigger
+        or exp.right_trigger != act.right_trigger
+    )
+    plan.rumble = exp.rumble != act.rumble
+    plan.turbo_codes = [
+        code for code in sorted(exp.turbos) if exp.turbos[code] != act.turbos.get(code)
+    ]
+    return plan

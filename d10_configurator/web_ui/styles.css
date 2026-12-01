@@ -970,6 +970,14 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.16); }
   .split-2col, .stick-card-row, .triggers-row, .extras-grid { grid-template-columns: 1fr; }
 }
 
+/* Profile library, app settings and update banner */
+.profile-save-row { display: flex; gap: 8px; margin: 12px 0; }
+.profile-name-input { flex: 1; text-align: left; }
+.settings-grid { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; margin-bottom: 10px; }
+.update-status { margin: 8px 0 6px; font-size: 12px; }
+.update-banner { border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.10); }
+.backup-actions { display: flex; gap: 6px; }
+
 /* Accessibility: respect the OS "reduce motion" setting */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
