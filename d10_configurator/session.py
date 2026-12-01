@@ -41,6 +41,18 @@ LOG_MAX_BYTES = 1_048_576
 LOG_BACKUP_COUNT = 3
 
 _logger = logging.getLogger(STUDIO_LOGGER_NAME)
+
+
+def telemetry_clock() -> float:
+    """High-resolution monotonic clock for telemetry timestamps and macro recording.
+
+    `time.monotonic()` on Windows before Python 3.13 ticks every ~15.6 ms, which
+    collapses consecutive 500 Hz samples onto one timestamp and splits recorded chords
+    into separate macro steps. `perf_counter()` uses QueryPerformanceCounter everywhere.
+    """
+    return time.perf_counter()
+
+
 _log_lock = threading.Lock()
 _active_file_handler: Optional[RotatingFileHandler] = None
 _active_log_path: Optional[Path] = None
@@ -384,7 +396,7 @@ class ControllerSession:
                                     # en el host (los reportes del mando no traen reloj de dispositivo).
                                     # Además, `HidD_SetNumInputBuffers=16` en Win32HidTransport (~32 ms a
                                     # 500 Hz) limita la tolerancia ante retrasos de lectura en el hilo.
-                                    now_ts = time.monotonic()
+                                    now_ts = telemetry_clock()
                                     with self._sample_lock:
                                         self._latest_sample = sample
                                         self._telem_seq += 1

@@ -366,5 +366,21 @@ class RecorderTests(unittest.TestCase):
                 mgr.stop()
 
 
+class TelemetryClockTests(unittest.TestCase):
+    def test_telemetry_clock_resolves_sub_millisecond_steps(self) -> None:
+        # Regression: time.monotonic() on Windows < Python 3.13 ticks every ~15.6 ms,
+        # which merged 500 Hz samples onto one timestamp and split recorded chords.
+        from d10_configurator.session import telemetry_clock
+
+        deltas = []
+        prev = telemetry_clock()
+        while len(deltas) < 20:
+            cur = telemetry_clock()
+            if cur != prev:
+                deltas.append(cur - prev)
+                prev = cur
+        self.assertLess(min(deltas), 0.001)
+
+
 if __name__ == "__main__":
     unittest.main()

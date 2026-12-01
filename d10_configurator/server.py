@@ -66,6 +66,7 @@ from .session import (
     SessionEvent,
     close_studio_logging,
     configure_studio_logging,
+    telemetry_clock,
 )
 from .verify import build_verification_report
 
@@ -664,7 +665,7 @@ class StudioStateManager:
         for ts, sample in items:
             if ts <= cutoff:
                 self._recording_frames.append((ts, sample))
-        if time.monotonic() >= cutoff:
+        if telemetry_clock() >= cutoff:
             return self._finalize_recording_locked(auto_stopped=True)
         return None
 
@@ -672,7 +673,7 @@ class StudioStateManager:
         with self._lock:
             self._poll_recording_locked()
             elapsed = (
-                max(0.0, time.monotonic() - self._recording_started_at)
+                max(0.0, telemetry_clock() - self._recording_started_at)
                 if self._recording_active
                 else 0.0
             )
@@ -697,7 +698,7 @@ class StudioStateManager:
         with self._lock:
             self._recording_active = True
             self._recording_back_btn = code
-            self._recording_started_at = time.monotonic()
+            self._recording_started_at = telemetry_clock()
             self._recording_last_seq = self.session.get_telemetry_seq()
             self._recording_cal = cal
             self._recording_frames = []
