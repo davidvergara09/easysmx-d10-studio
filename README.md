@@ -116,7 +116,7 @@ python -m PyInstaller --noconfirm --onefile --windowed --name "EasySMX D10 Studi
 ```
 
 The resulting binary will be created at `dist/EasySMX D10 Studio.exe`.
-Pushing a version tag (`git tag v1.1.1 && git push origin v1.1.1`, matching `__version__` in `d10_configurator/__init__.py`) also runs the [Release workflow](.github/workflows/release.yml) to build and publish the `.zip` automatically on GitHub.
+Pushing a version tag (`git tag v1.1.2 && git push origin v1.1.2`, matching `__version__` in `d10_configurator/__init__.py`) also runs the [Release workflow](.github/workflows/release.yml) to build and publish the `.zip` automatically on GitHub.
 
 ---
 
