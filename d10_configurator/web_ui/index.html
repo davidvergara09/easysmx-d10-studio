@@ -595,6 +595,9 @@
                 </div>
                 <div class="muted update-status" id="updateStatusLbl"></div>
                 <p class="muted mb-sm" style="font-size:11px;">La comprobación de actualizaciones solo consulta la página pública de releases de GitHub; no se envía ningún dato tuyo.</p>
+                <div class="preset-group settings-actions">
+                  <button class="btn btn-subtle btn-sm" id="btnShowOnboarding">Ver guía de inicio</button>
+                </div>
                 <div class="preset-group simple-only settings-actions">
                   <button class="btn btn-subtle btn-sm" id="btnSimpleBackups">Restaurar un respaldo</button>
                   <button class="btn btn-subtle btn-sm" id="btnSimpleDiagnostics">Copiar diagnóstico</button>
@@ -705,6 +708,36 @@
       <div class="modal-foot">
         <button class="btn btn-subtle" id="btnRefreshBackups">Actualizar</button>
         <button class="btn btn-primary" id="btnCloseBackupsFoot">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: First-run guide -->
+  <div class="modal-backdrop hidden" id="onboardingModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Bienvenido a EasySMX D10 Studio</h3>
+      </div>
+      <div class="modal-body">
+        <ol class="onboarding-steps">
+          <li>
+            <div class="ob-title">Conecta el mando con el cable USB</div>
+            <div class="muted">El receptor y el Bluetooth no sirven para configurar, pero lo que guardes funciona en todos los modos.</div>
+          </li>
+          <li>
+            <div class="ob-title">Ponlo en modo D-Input</div>
+            <div class="muted">Mantén Select + Start durante 2 segundos, o usa el interruptor trasero.</div>
+            <div class="onboarding-status" id="onboardingStatus">Esperando al mando...</div>
+          </li>
+          <li>
+            <div class="ob-title">Elige un perfil y pulsa «Activar»</div>
+            <div class="muted">Se guarda en el mando al instante. Para cambiar botones, sticks o luces, pulsa «Editar» en el perfil.</div>
+          </li>
+        </ol>
+        <div class="muted ob-tip">Consejo: con «Acceso directo» puedes cambiar de perfil desde el escritorio sin abrir la app.</div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-primary" id="btnOnboardingDone">Empezar</button>
       </div>
     </div>
   </div>

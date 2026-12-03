@@ -18,6 +18,7 @@ DEFAULTS: Dict[str, Any] = {
     "latest_release": None,
     "active_profile_id": None,  # last profile activated from the library (hint for detection)
     "templates_seeded": False,  # starter profiles are created once, on the first run
+    "onboarding_done": False,  # first-run guide shown until the user finishes it
 }
 
 
@@ -49,6 +50,8 @@ class SettingsStore:
             self._data["active_profile_id"] = raw.get("active_profile_id")
         if isinstance(raw.get("templates_seeded"), bool):
             self._data["templates_seeded"] = raw["templates_seeded"]
+        if isinstance(raw.get("onboarding_done"), bool):
+            self._data["onboarding_done"] = raw["onboarding_done"]
 
     def _save_locked(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -69,6 +72,7 @@ class SettingsStore:
             "update_check": self._data["update_check"],
             "language": self._data["language"],
             "ui_mode": self._data["ui_mode"],
+            "onboarding_done": self._data["onboarding_done"],
         }
 
     def update(self, **changes: Any) -> Dict[str, Any]:
@@ -95,6 +99,10 @@ class SettingsStore:
                 self._data["active_profile_id"] = value if isinstance(value, str) else None
             if "templates_seeded" in changes:
                 self._data["templates_seeded"] = bool(changes["templates_seeded"])
+            if "onboarding_done" in changes:
+                if not isinstance(changes["onboarding_done"], bool):
+                    raise ValueError("onboarding_done debe ser true o false")
+                self._data["onboarding_done"] = changes["onboarding_done"]
             try:
                 self._save_locked()
             except OSError:

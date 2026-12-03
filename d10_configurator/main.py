@@ -25,9 +25,17 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         metavar="N",
         help="En modo --demo, simular desconexión en el paquete de escritura N.",
     )
+    parser.add_argument(
+        "--apply-profile",
+        default=None,
+        metavar="PERFIL",
+        help="Activar un perfil guardado (id o nombre) sin abrir la ventana y salir (accesos directos).",
+    )
     args = parser.parse_args(argv)
     if args.demo_fail_after is not None and args.demo_fail_after < 1:
         parser.error("--demo-fail-after debe ser >= 1")
+    if args.apply_profile is not None and args.demo:
+        parser.error("--apply-profile no se puede combinar con --demo")
     return args
 
 
@@ -37,6 +45,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         sys.path.insert(0, str(root))
 
     args = _parse_args(sys.argv[1:] if argv is None else argv)
+    if args.apply_profile is not None:
+        from d10_configurator.quickapply import run_apply_profile
+
+        return run_apply_profile(args.apply_profile)
+
     from d10_configurator.desktop import launch_studio_app
 
     return launch_studio_app(

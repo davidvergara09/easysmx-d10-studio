@@ -48,7 +48,7 @@
 | **Firmware-Calibrated RGB Studio** | Live preview calibrated to the D10 hardware's 10 ms SPI engine (`0x135c8` / `0x13a34`):<br>• **Solid (`Fijo`):** Uniform custom color across all 14 LEDs.<br>• **Breathing (`Respiración`):** Smooth linear pulse (`6.0s` at `0%` → `2.0s` at `100%`).<br>• **Rainbow (`Arcoíris`):** Whole-controller uniform solid cycle across 6 RGB vertices (`18.0s` at `0%` → `6.0s` at `100%`).<br>• **Waterfall (`Cascada`):** Mirrored 7-step symmetric rainbow wave (`13.2s` at `0%` → `1.2s` at `100%`). |
 | **TMR Sticks & Hall Triggers** | Inner deadzones, outer limits, interactive 2-point response curves (`P1` / `P2`), independent X/Y inversion, live stick ring telemetry overlay, and quick **Linear / FPS** presets. |
 | **Vibration, Turbo & 6-Axis IMU** | Independent Left/Right rumble sliders with instant RAM test, per-button Turbo mode (`Hold` / `Auto`) & rate (`1–50 Hz`), plus real-time `AX..GZ` bars and calibrated tilt horizon bubble. |
-| **Profiles & Hot-Plug Mode Switching** | **My profiles**: activate a profile (*Normal*, *Competitive FPS*, *Racing*, *Platformer* or your own) in one click and it is stored on the controller, with undo, rename, duplicate and share as a file. **Apply to RAM** (only the settings that changed are sent), **Save to Flash** (persists in wired, wireless, and **X-Input** modes), automatic backups, JSON Export/Import, Factory Reset, and automatic **X-Input ↔ D-Input** reconnect preserving unsaved edits. |
+| **Profiles & Hot-Plug Mode Switching** | **My profiles**: activate a profile (*Normal*, *Competitive FPS*, *Racing*, *Platformer* or your own) in one click and it is stored on the controller, with undo, rename, duplicate and share as a file. A **desktop shortcut** per profile switches it without opening the app. **Apply to RAM** (only the settings that changed are sent), **Save to Flash** (persists in wired, wireless, and **X-Input** modes), automatic backups, JSON Export/Import, Factory Reset, and automatic **X-Input ↔ D-Input** reconnect preserving unsaved edits. |
 | **App** | **Simple mode** by default (one *Save to controller* button, no technical jargon) and an **advanced mode** with every option; Spanish / English interface, optional once-a-day update notice (checks GitHub's public releases page only), single-instance window that remembers its size. |
 
 ---
@@ -138,6 +138,18 @@ receiver and probably the controller, which this project will not do (brick risk
 The official updaters flash the chip as a USB storage device using JieLi's update protocol. EasySMX D10 Studio never
 sends firmware or bootloader commands (`CMD 0x53 / 0x11` is hard-blocked).
 
+### 4. Switch profiles without opening the app
+In **Mis perfiles**, use **Acceso directo** (*Desktop shortcut*) on a profile. Double-clicking that shortcut, with the
+controller connected by cable in D-Input, activates the profile in the background and shows a Windows notification.
+The same works from a terminal or your own scripts:
+
+```powershell
+& "EasySMX D10 Studio.exe" --apply-profile "FPS competitivo"
+```
+
+Exit codes: `0` done, `2` controller not found, `3` Studio is open (activate it from the app instead),
+`4` profile not found, `5` activation failed. If you move the `.exe`, create the shortcut again.
+
 ---
 
 ## Running Tests
@@ -211,6 +223,7 @@ easysmx-d10-studio/
 │   ├── demo.py                      # Simulated D10 transport for --demo mode and tests
 │   ├── library.py                   # Named profile library (JSON files in %APPDATA%)
 │   ├── templates.py                 # Starter profiles (Normal, Competitive FPS, Racing, Platformer)
+│   ├── quickapply.py                # --apply-profile (headless, for desktop shortcuts) + .lnk creation
 │   ├── settings.py                  # Persistent app settings (language, update check)
 │   ├── updates.py                   # Once-a-day check of the latest GitHub release
 │   └── web_ui/                      # Interactive SVG Web UI (HTML/CSS/JS, i18n.js = ES/EN strings)
@@ -226,6 +239,7 @@ easysmx-d10-studio/
     ├── test_diff_apply.py           # Only changed settings are written to the controller
     ├── test_library.py              # Profile library storage and endpoints
     ├── test_profiles2.py            # One-click activation, Flash wear guard, undo, detection
+    ├── test_quickapply.py           # Headless activation exit codes, shortcut spec and real .lnk
     ├── test_updates.py              # Update check scheduling and settings
     └── test_release.py              # Changelog / version / build metadata sync
 ```

@@ -1009,6 +1009,14 @@ body.mode-simple .turbo-row { grid-template-columns: 44px 1fr 150px; }
 .toast-action { margin-left: 12px; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.3);
   color: inherit; border-radius: 6px; padding: 2px 10px; cursor: pointer; font-weight: 600; }
 
+/* First-run guide */
+.onboarding-steps { margin: 4px 0 12px; padding-left: 22px; display: flex; flex-direction: column; gap: 14px; }
+.onboarding-steps li::marker { color: var(--cyan); font-weight: 700; }
+.ob-title { font-weight: 700; font-size: 14px; margin-bottom: 3px; }
+.onboarding-status { margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--amber); }
+.onboarding-status.ok { color: var(--green); }
+.ob-tip { font-size: 12px; }
+
 /* Accessibility: respect the OS "reduce motion" setting */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

@@ -264,7 +264,7 @@ class StudioStateManager:
             return dict(status)
 
     def update_settings(self, changes: Dict[str, Any]) -> Dict[str, Any]:
-        allowed = {k: changes[k] for k in ("update_check", "language", "ui_mode") if k in changes}
+        allowed = {k: changes[k] for k in ("update_check", "language", "ui_mode", "onboarding_done") if k in changes}
         public = self.settings.update(**allowed)
         with self._lock:
             self.update_status = dict(self.update_status, enabled=public["update_check"])
@@ -873,6 +873,16 @@ class StudioStateManager:
         copy = self.library.duplicate(profile_id, copy_suffix=label)
         return {"created": copy, **self.list_profiles()}
 
+    def create_profile_shortcut(self, profile_id: Any) -> Dict[str, Any]:
+        """Desktop shortcut that activates this profile without opening the window."""
+        if self.demo_mode:
+            raise ValueError("Los accesos directos no están disponibles en modo demo.")
+        from .quickapply import build_shortcut_spec, create_shortcut
+
+        info = self.library.get(profile_id)
+        path = create_shortcut(build_shortcut_spec(info["id"], info["name"]))
+        return {"ok": True, "path": _sanitize_diag_text(str(path)), "file": path.name}
+
     def activate_profile(self, profile_id: Any) -> Dict[str, Any]:
         """One click: write the profile to RAM, verify the readback, then store it in Flash."""
         info = self.library.get(profile_id)
@@ -1432,6 +1442,8 @@ class _StudioHandler(BaseHTTPRequestHandler):
                 )
             elif rel == "/api/profiles/activate":
                 self._send_json(HTTPStatus.OK, self.server.state.activate_profile(body.get("id")))
+            elif rel == "/api/profiles/shortcut":
+                self._send_json(HTTPStatus.OK, self.server.state.create_profile_shortcut(body.get("id")))
             elif rel == "/api/profiles/undo":
                 self._send_json(HTTPStatus.OK, self.server.state.undo_activation())
             elif rel == "/api/profiles/rename":

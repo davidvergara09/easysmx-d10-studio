@@ -7,6 +7,13 @@ the pushed tag as the GitHub Release notes, so every release needs an entry here
 
 ## [Unreleased]
 
+### Added
+- **Desktop shortcut per profile** (*Acceso directo* on each profile card): double-click it with the controller
+  connected and the profile is activated in the background (same verification and Flash save as the app),
+  with a Windows notification. Also available as `--apply-profile "<name or id>"` for scripts, with exit codes.
+- **Getting-started guide** on the first launch: connect by cable, switch to D-Input (with live status) and
+  activate a profile. It can be reopened from App settings.
+
 ## [1.4.0] - 2026-12-03
 
 ### Added

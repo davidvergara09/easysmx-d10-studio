@@ -78,11 +78,11 @@ class SettingsStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / "settings.json"
             store = SettingsStore(path)
-            self.assertEqual(store.public(), {"update_check": True, "language": None, "ui_mode": "simple"})
+            self.assertEqual(store.public(), {"update_check": True, "language": None, "ui_mode": "simple", "onboarding_done": False})
             store.update(update_check=False, language="en", ui_mode="advanced")
             self.assertEqual(
                 SettingsStore(path).public(),
-                {"update_check": False, "language": "en", "ui_mode": "advanced"},
+                {"update_check": False, "language": "en", "ui_mode": "advanced", "onboarding_done": False},
             )
             with self.assertRaises(ValueError):
                 store.update(language="fr")
@@ -98,7 +98,7 @@ class SettingsStoreTests(unittest.TestCase):
                 json.dumps({"update_check": "maybe", "language": "xx", "ui_mode": "pro"}), encoding="utf-8"
             )
             self.assertEqual(
-                SettingsStore(path).public(), {"update_check": True, "language": None, "ui_mode": "simple"}
+                SettingsStore(path).public(), {"update_check": True, "language": None, "ui_mode": "simple", "onboarding_done": False}
             )
 
 

@@ -243,6 +243,7 @@
     $("#btnApplyRam").disabled = state.busy || !state.connected;
     $("#btnSaveFlash").disabled = state.busy || !state.connected;
     $("#btnFactoryReset").disabled = state.busy || !state.connected;
+    renderOnboardingStatus();
     $("#btnHomeTestRumble").disabled = !state.connected;
     $("#btnExtrasRumble").disabled = !state.connected;
   }
@@ -2138,8 +2139,28 @@
     }
   }
 
+  function renderOnboardingStatus() {
+    const el = $("#onboardingStatus");
+    if (!el) return;
+    el.classList.toggle("ok", !!state.connected);
+    el.textContent = state.connected
+      ? tx("✓ Mando conectado y listo")
+      : state.mode === "xinput"
+        ? tx("El mando está en X-Input: mantén Select + Start 2 segundos")
+        : tx("Esperando al mando...");
+  }
+
+  function showOnboarding() {
+    renderOnboardingStatus();
+    $("#onboardingModal").classList.remove("hidden");
+  }
+
   function applySettingsToUI(settings) {
     if (settings.ui_mode) applyUiMode(settings.ui_mode);
+    if (settings.onboarding_done === false && !state.onboardingShown) {
+      state.onboardingShown = true;
+      showOnboarding();
+    }
     $("#langSelect").value = settings.language || "";
     $("#chkUpdateCheck").checked = !!settings.update_check;
   }
@@ -2165,6 +2186,17 @@
 
   function wireSettingsAndProfiles() {
     $("#uiModeSelect").addEventListener("change", (e) => setUiMode(e.target.value));
+    $("#btnShowOnboarding").onclick = showOnboarding;
+    $("#btnOnboardingDone").onclick = async () => {
+      $("#onboardingModal").classList.add("hidden");
+      switchTab("profiles");
+      refreshProfiles();
+      try {
+        await apiPost("/api/settings", { onboarding_done: true });
+      } catch (_e) {
+        // Not critical: the guide simply shows again next time
+      }
+    };
     $("#btnUiModeChip").onclick = () => setUiMode(state.uiMode === "simple" ? "advanced" : "simple");
     $("#btnSimpleBackups").onclick = () => $("#btnBackups").click();
     $("#btnSimpleDiagnostics").onclick = () => $("#btnCopyDiagnostics").click();
@@ -2289,6 +2321,7 @@
         ["Renombrar", () => renameProfile(item)],
         ["Duplicar", () => duplicateProfile(item)],
         ["Exportar", () => exportProfile(item)],
+        ...(state.demo ? [] : [["Acceso directo", () => createShortcut(item)]]),
         ["Borrar", () => deleteProfile(item)],
       ].forEach(([lbl, fn]) => {
         const b = document.createElement("button");
@@ -2403,6 +2436,15 @@
       a.click();
       URL.revokeObjectURL(a.href);
       showToast(tx("Perfil exportado a {f}", { f: a.download }), "ok");
+    } catch (err) {
+      showToast(err.message, "err");
+    }
+  }
+
+  async function createShortcut(item) {
+    try {
+      const res = await apiPost("/api/profiles/shortcut", { id: item.id });
+      showToast(tx("Acceso directo «{file}» creado en el escritorio. Úsalo con el mando conectado por cable.", { file: res.file.replace(/\.lnk$/i, "") }), "ok");
     } catch (err) {
       showToast(err.message, "err");
     }

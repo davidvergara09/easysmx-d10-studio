@@ -419,6 +419,30 @@
     "Ya existe un perfil con ese nombre.": "A profile with that name already exists.",
     "Perfil dañado.": "Damaged profile file.",
 
+    // ---- v1.5: shortcuts and first-run guide ----
+    "Acceso directo": "Desktop shortcut",
+    "Acceso directo «{file}» creado en el escritorio. Úsalo con el mando conectado por cable.":
+      "Shortcut “{file}” created on the desktop. Use it with the controller connected by cable.",
+    "Los accesos directos no están disponibles en modo demo.": "Shortcuts aren't available in demo mode.",
+    "Los accesos directos solo están disponibles en Windows.": "Shortcuts are only available on Windows.",
+    "No se pudo crear el acceso directo.": "Couldn't create the shortcut.",
+    "Ver guía de inicio": "Show the getting-started guide",
+    "Bienvenido a EasySMX D10 Studio": "Welcome to EasySMX D10 Studio",
+    "Conecta el mando con el cable USB": "Connect the controller with the USB cable",
+    "El receptor y el Bluetooth no sirven para configurar, pero lo que guardes funciona en todos los modos.":
+      "The receiver and Bluetooth can't be used to configure it, but whatever you save works in every mode.",
+    "Ponlo en modo D-Input": "Switch it to D-Input",
+    "Mantén Select + Start durante 2 segundos, o usa el interruptor trasero.": "Hold Select + Start for 2 seconds, or use the rear switch.",
+    "Esperando al mando...": "Waiting for the controller...",
+    "✓ Mando conectado y listo": "✓ Controller connected and ready",
+    "El mando está en X-Input: mantén Select + Start 2 segundos": "The controller is in X-Input: hold Select + Start for 2 seconds",
+    "Elige un perfil y pulsa «Activar»": "Pick a profile and press “Activate”",
+    "Se guarda en el mando al instante. Para cambiar botones, sticks o luces, pulsa «Editar» en el perfil.":
+      "It's saved on the controller right away. To change buttons, sticks or lights, press “Edit” on the profile.",
+    "Consejo: con «Acceso directo» puedes cambiar de perfil desde el escritorio sin abrir la app.":
+      "Tip: with “Desktop shortcut” you can switch profiles from the desktop without opening the app.",
+    "Empezar": "Get started",
+
     // ---- Protocol catalog labels (from the Python backend) ----
     "A (Cruz / B en Switch)": "A (Cross / B on Switch)",
     "B (Círculo / A en Switch)": "B (Circle / A on Switch)",
