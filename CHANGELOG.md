@@ -7,6 +7,8 @@ the pushed tag as the GitHub Release notes, so every release needs an entry here
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-03
+
 ### Added
 - **My profiles** tab (the start screen in simple mode): profile cards with one-click **Activate**, which
   writes the profile, verifies the readback and stores it on the controller. The app shows which profile the
@@ -127,7 +129,8 @@ First public release of the 1.1 line (`v1.1.0` and `v1.1.1` were never published
 ### Fixed
 - Edge sign-in popup when opening the app window.
 
-[Unreleased]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.1.3...v1.2.0
 [1.1.3]: https://github.com/davidvergara09/easysmx-d10-studio/compare/v1.1.2...v1.1.3
