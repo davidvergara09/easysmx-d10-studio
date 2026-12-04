@@ -105,6 +105,18 @@ The configuration HID interface (`MI_02`, `VID_11C0 & PID_5505`) is only exposed
   python -m d10_configurator.main
   ```
 
+### 4. Switch profiles without opening the app
+In **Mis perfiles**, use **Acceso directo** (*Desktop shortcut*) on a profile. Double-clicking that shortcut, with the
+controller connected by cable in D-Input, activates the profile in the background and shows a Windows notification.
+The same works from a terminal or your own scripts:
+
+```powershell
+& "EasySMX D10 Studio.exe" --apply-profile "FPS competitivo"
+```
+
+Exit codes: `0` done, `2` controller not found, `3` Studio is open (activate it from the app instead),
+`4` profile not found, `5` activation failed. If you move the `.exe`, create the shortcut again.
+
 ---
 
 ## Wireless, Bluetooth and firmware
@@ -138,17 +150,12 @@ receiver and probably the controller, which this project will not do (brick risk
 The official updaters flash the chip as a USB storage device using JieLi's update protocol. EasySMX D10 Studio never
 sends firmware or bootloader commands (`CMD 0x53 / 0x11` is hard-blocked).
 
-### 4. Switch profiles without opening the app
-In **Mis perfiles**, use **Acceso directo** (*Desktop shortcut*) on a profile. Double-clicking that shortcut, with the
-controller connected by cable in D-Input, activates the profile in the background and shows a Windows notification.
-The same works from a terminal or your own scripts:
-
-```powershell
-& "EasySMX D10 Studio.exe" --apply-profile "FPS competitivo"
-```
-
-Exit codes: `0` done, `2` controller not found, `3` Studio is open (activate it from the app instead),
-`4` profile not found, `5` activation failed. If you move the `.exe`, create the shortcut again.
+**Can the controller store several profiles and switch with a button combo?** No. The D10 keeps a single profile in
+Flash. Read-only tests on firmware `56.06.52`: the status report's profile byte is always `1`, the full configuration
+read only answers to one selector (two values that return identical data), the other reads ignore their index, and
+holding HOME with LB/RB, the D-pad, M1/M2, Select or Start (or M1 + M2) changed nothing while the configuration was
+being polled. To switch profiles, connect the cable and use **Mis perfiles** or a desktop shortcut; the profile you
+activate then stays on the controller for wireless play.
 
 ---
 

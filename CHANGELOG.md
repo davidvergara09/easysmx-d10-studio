@@ -7,6 +7,10 @@ the pushed tag as the GitHub Release notes, so every release needs an entry here
 
 ## [Unreleased]
 
+### Documentation
+- README: the D10 stores a single profile in Flash, with no onboard slots or button combo to switch them
+  (read-only tests on firmware 56.06.52). The desktop-shortcut step now sits under Quick Start.
+
 ## [1.5.0] - 2026-12-03
 
 ### Added
